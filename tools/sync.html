@@ -66,7 +66,7 @@
 </section>
 
 <section>
-  <h2>坐标</h2>
+  <h2>坐标(可手动填,如 39.9042 / 116.4074)</h2>
   <div class="row">
     <div><label>纬度</label><input type="text" id="lat" placeholder="39.9042"></div>
     <div><label>经度</label><input type="text" id="lon" placeholder="116.4074"></div>
@@ -179,16 +179,20 @@ function packWxDaily(daily) {
   return frameWithCrc(p);
 }
 
-function parseStatus(bytes) {
-  if (bytes.byteLength !== FRAME_STATUS) throw new Error('STATUS 长度不符');
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+function parseStatus(input) {
+  /* Web Bluetooth readValue() 返回 DataView;兼容直接传 ArrayBuffer/Uint8Array */
+  const u8 = input instanceof DataView
+    ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+    : new Uint8Array(input);
+  if (u8.byteLength !== FRAME_STATUS) throw new Error('STATUS 长度不符');
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
   const magic = dv.getUint16(0, true);
   if (magic !== MAGIC) throw new Error('STATUS 魔法号不符');
   return {
-    theme: bytes[2],
-    batt: bytes[3] === BATT_UNKNOWN ? null : bytes[3],
+    theme: u8[2],
+    batt: u8[3] === BATT_UNKNOWN ? null : u8[3],
     minSinceSync: dv.getUint16(4, true) === MIN_NEVER ? null : dv.getUint16(4, true),
-    windowOpen: (bytes[6] & 0x01) !== 0,
+    windowOpen: (u8[6] & 0x01) !== 0,
   };
 }
 
@@ -254,17 +258,21 @@ $('geo').onclick = () => new Promise((resolve) => {
     return resolve();
   }
   $('geo').disabled = true;
+  $('geo').textContent = '定位中,请允许权限并稍候…';
+  /* 不强制 GPS:蜂窝/WiFi 定位更快;翻墙或室内常要等十几秒 */
   navigator.geolocation.getCurrentPosition((pos) => {
     $('lat').value = pos.coords.latitude.toFixed(6);
     $('lon').value = pos.coords.longitude.toFixed(6);
     $('geo').disabled = false;
+    $('geo').textContent = '用当前位置';
     log('ok', '已填入当前位置');
     resolve();
   }, (err) => {
     $('geo').disabled = false;
-    log('err', `定位失败:${err.message}`);
+    $('geo').textContent = '用当前位置';
+    log('err', `定位失败:${err.message};直接手动填坐标也一样`);
     resolve();
-  }, { enableHighAccuracy: true, timeout: 10000 });
+  }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 });
 });
 
 $('connect').onclick = async () => {
@@ -314,21 +322,21 @@ $('connect').onclick = async () => {
       log('dim', '读状态失败(继续推送):' + e.message);
     }
 
-    /* 4) CONFIG:时间 + 坐标 + 主题(页面选择优先于设备当前值) */
+    /* 4) CONFIG:时间 + 主题必推;坐标可选(没填就传 0,设备视为未配置) */
     const theme = Number(document.querySelector('input[name=theme]:checked').value);
     const epoch = Math.floor(Date.now() / 1000);
     const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-      log('err', '坐标没填:填一下,或点「用当前位置」');
-      return;
-    }
-    await writeFrame(ch.config, packConfig(theme, epoch,
-      Math.round(lat * 1e6), Math.round(lon * 1e6)), '时间/坐标/主题');
+    const latI = Number.isFinite(lat) && Math.abs(lat) <= 90 ? Math.round(lat * 1e6) : 0;
+    const lonI = Number.isFinite(lon) && Math.abs(lon) <= 180 ? Math.round(lon * 1e6) : 0;
+    await writeFrame(ch.config, packConfig(theme, epoch, latI, lonI),
+      latI && lonI ? '时间/坐标/主题' : '时间/主题');
 
-    /* 5) 和风天气(拉不到就只推时间/坐标/主题) */
+    /* 5) 和风天气(需要坐标;拉不到就只推时间/坐标/主题) */
     const host = $('qhost').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
     const key = $('qkey').value.trim();
-    if (!host || !key) {
+    if (!(latI && lonI)) {
+      log('dim', '坐标没填:本次跳过天气(时间/主题已推送)。填好坐标再同步一次即可');
+    } else if (!host || !key) {
       log('dim', '未填和风 host/key:本次只同步时间/坐标/主题');
     } else {
       log('dim', '拉取和风天气…');
