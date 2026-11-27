@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>时景·六爻 同步</title>
+<style>
+  :root {
+    --bg: #161310; --ink: #E8E1D3; --mut: #8A8073;
+    --acc: #C25B45; --surf: #2A231B; --edge: #3A332B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 16px; background: var(--bg); color: var(--ink);
+    font: 15px/1.6 -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+    max-width: 480px; margin-inline: auto;
+  }
+  h1 { font-size: 20px; margin: 8px 0 4px; }
+  .sub { color: var(--mut); font-size: 13px; margin-bottom: 16px; }
+  .banner {
+    background: var(--acc); color: #fff; border-radius: 10px;
+    padding: 10px 12px; font-size: 13px; margin-bottom: 14px; display: none;
+  }
+  section {
+    background: var(--surf); border: 1px solid var(--edge);
+    border-radius: 12px; padding: 12px; margin-bottom: 12px;
+  }
+  h2 { font-size: 14px; margin: 0 0 10px; color: var(--mut); font-weight: 600; }
+  label { display: block; font-size: 13px; color: var(--mut); margin: 8px 0 2px; }
+  input[type=text], input[type=password] {
+    width: 100%; padding: 8px 10px; border-radius: 8px; font-size: 15px;
+    border: 1px solid var(--edge); background: var(--bg); color: var(--ink);
+  }
+  button {
+    width: 100%; padding: 12px; margin-top: 12px; border: 0; border-radius: 10px;
+    font-size: 16px; font-weight: 600; background: var(--acc); color: #fff;
+  }
+  button.ghost { background: var(--edge); color: var(--ink); font-weight: 400; }
+  button:disabled { opacity: .5; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .radio { display: flex; gap: 16px; margin-top: 8px; font-size: 15px; }
+  #log {
+    font-size: 13px; white-space: pre-wrap; color: var(--ink);
+    max-height: 260px; overflow-y: auto;
+  }
+  #log .ok::before { content: "✓ "; color: #7CB65C; }
+  #log .err::before { content: "✗ "; color: var(--acc); }
+  #log .dim { color: var(--mut); }
+  .status { font-size: 13px; color: var(--mut); margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>时景·六爻 同步</h1>
+<div class="sub">手机上网当搬运工：把时间 / 坐标 / 主题 / 天气推给设备</div>
+<div class="banner" id="banner">
+  当前不是 https 安全上下文，浏览器不会提供蓝牙接口。请通过 https 地址打开本页。
+</div>
+
+<section id="cfg-sec">
+  <h2>和风天气（只存在本机 localStorage）</h2>
+  <label>API Host（账号专属，xxx.re.qweatherapi.com）</label>
+  <input type="text" id="qhost" placeholder="xxx.re.qweatherapi.com">
+  <label>API Key</label>
+  <input type="password" id="qkey" placeholder="X-QW-Api-Key">
+</section>
+
+<section>
+  <h2>坐标</h2>
+  <div class="row">
+    <div><label>纬度</label><input type="text" id="lat" placeholder="39.9042"></div>
+    <div><label>经度</label><input type="text" id="lon" placeholder="116.4074"></div>
+  </div>
+  <button class="ghost" id="geo">用当前位置</button>
+  <div class="radio">
+    <label style="margin:0"><input type="radio" name="theme" value="1" checked> 玄漆（暗）</label>
+    <label style="margin:0"><input type="radio" name="theme" value="0"> 宣纸（亮）</label>
+  </div>
+</section>
+
+<button id="connect">连接设备并同步</button>
+<div class="status" id="status">设备需先进入「蓝牙同步」页（长按右中键）</div>
+<section style="margin-top:12px"><div id="log"></div></section>
+
+<script>
+'use strict';
+
+/* 设备 GATT 常量 —— 必须与固件 main/ble_sync.c 保持一致 */
+const SVC_UUID = '8e7c5b10-6a1f-4c2b-9d3e-a5b6c7d8e9f0';
+const CHR = {
+  config:  '8e7c5b11-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  wxNow:   '8e7c5b12-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  wxDaily: '8e7c5b13-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  status:  '8e7c5b14-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+};
+const FRAME_CONFIG = 20, FRAME_WX_NOW = 16, FRAME_WX_DAILY = 16, FRAME_STATUS = 8;
+const MAGIC = 0x4A53, VER = 1;
+const ICON_UNKNOWN = 0xFF, WIND_UNKNOWN = 0xFF, BATT_UNKNOWN = 0xFF, MIN_NEVER = 0xFFFF;
+
+const $ = id => document.getElementById(id);
+const log = (cls, text) => {
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = text;
+  $('log').appendChild(line);
+};
+
+/* ---- CRC32(IEEE 802.3,poly 0xEDB88320;与设备 store_blob.c 一致) ---- */
+const crcTable = (() => {
+  const t = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+    t[n] = c >>> 0;
+  }
+  return t;
+})();
+function crc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (const b of bytes) c = crcTable[(c ^ b) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+
+/* ---- 帧打包(小端逐字段,对齐固件 ble_sync_proto.c) ---- */
+function frameWithCrc(payload) {
+  const buf = new Uint8Array(payload.length + 4);
+  buf.set(payload);
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(payload.length, crc32(payload), true);
+  return buf;
+}
+
+function packConfig(theme, epoch, latX1e6, lonX1e6) {
+  const p = new Uint8Array(16);
+  const dv = new DataView(p.buffer);
+  dv.setUint16(0, MAGIC, true);
+  p[2] = VER;
+  p[3] = theme;
+  dv.setUint32(4, epoch, true);
+  dv.setInt32(8, latX1e6, true);
+  dv.setInt32(12, lonX1e6, true);
+  return frameWithCrc(p);
+}
+
+function clampI8(v) { return Math.max(-128, Math.min(127, Math.round(v))); }
+function windIdxFromDeg(deg) {
+  const n = Number(deg);
+  if (!Number.isFinite(n)) return WIND_UNKNOWN;
+  return Math.round(n / 22.5) % 16;
+}
+function iconRaw(code) {
+  const n = Number(code);
+  return (Number.isFinite(n) && n >= 0 && n <= 99) ? n : ICON_UNKNOWN;
+}
+
+function packWxNow(now, epoch) {
+  const p = new Uint8Array(12);
+  const dv = new DataView(p.buffer);
+  dv.setUint32(0, epoch, true);
+  p[4] = clampI8(Number(now.temp));       /* int8 */
+  p[5] = clampI8(Number(now.feels));      /* int8 */
+  p[6] = Math.max(0, Math.min(100, Math.round(Number(now.humidity) || 0)));
+  p[7] = windIdxFromDeg(now.wind360);
+  p[8] = Math.max(0, Math.min(17, Math.round(Number(now.windScale) || 0)));
+  p[9] = iconRaw(now.icon);
+  /* p[10..11] pad = 0 */
+  return frameWithCrc(p);
+}
+
+function packWxDaily(daily) {
+  const p = new Uint8Array(12);
+  for (let i = 0; i < 3; i++) {
+    const d = daily[i] || {};
+    p[i * 4 + 0] = clampI8(Number(d.tempMax) || 0);
+    p[i * 4 + 1] = clampI8(Number(d.tempMin) || 0);
+    p[i * 4 + 2] = iconRaw(d.icon);
+    /* p[i*4+3] pad = 0 */
+  }
+  return frameWithCrc(p);
+}
+
+function parseStatus(bytes) {
+  if (bytes.byteLength !== FRAME_STATUS) throw new Error('STATUS 长度不符');
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = dv.getUint16(0, true);
+  if (magic !== MAGIC) throw new Error('STATUS 魔法号不符');
+  return {
+    theme: bytes[2],
+    batt: bytes[3] === BATT_UNKNOWN ? null : bytes[3],
+    minSinceSync: dv.getUint16(4, true) === MIN_NEVER ? null : dv.getUint16(4, true),
+    windowOpen: (bytes[6] & 0x01) !== 0,
+  };
+}
+
+/* ---- 和风天气(两步:实况 + 三日;location=经度,纬度,2 位小数) ---- */
+async function qwGet(host, path, key, lat, lon) {
+  const loc = `${lon.toFixed(2)},${lat.toFixed(2)}`;
+  const qs = `location=${loc}`;
+  let resp;
+  try {
+    /* 账号标准方式:X-QW-Api-Key 头(会触发 CORS 预检) */
+    resp = await fetch(`https://${host}${path}?${qs}`,
+                       { headers: { 'X-QW-Api-Key': key } });
+  } catch (e) {
+    /* 预检被挡时退回查询参数(和风同样支持) */
+    resp = await fetch(`https://${host}${path}?${qs}&key=${encodeURIComponent(key)}`);
+  }
+  if (!resp.ok) {
+    /* 403/配额错误常被浏览器包装成 CORS 失败,先按 HTTP 状态区分 */
+    throw new Error(`和风返回 HTTP ${resp.status}（host/key/配额可能不对）`);
+  }
+  const data = await resp.json();
+  if (data.code !== '200') throw new Error(`和风业务错误 code=${data.code}`);
+  return data;
+}
+
+async function fetchWeather(host, key, lat, lon) {
+  const [now, d3] = await Promise.all([
+    qwGet(host, '/v7/grid-weather/now', key, lat, lon),
+    qwGet(host, '/v7/grid-weather/3d', key, lat, lon),
+  ]);
+  return { now: now.now, daily: d3.daily };
+}
+
+/* ---- 配置持久化(只在手机) ---- */
+function loadCfg() {
+  $('qhost').value = localStorage.getItem('sj_host') || '';
+  $('qkey').value = localStorage.getItem('sj_key') || '';
+  $('lat').value = localStorage.getItem('sj_lat') || '';
+  $('lon').value = localStorage.getItem('sj_lon') || '';
+  const theme = localStorage.getItem('sj_theme');
+  if (theme !== null) {
+    const el = document.querySelector(`input[name=theme][value="${theme}"]`);
+    if (el) el.checked = true;
+  }
+}
+function saveCfg() {
+  localStorage.setItem('sj_host', $('qhost').value.trim());
+  localStorage.setItem('sj_key', $('qkey').value.trim());
+  localStorage.setItem('sj_lat', $('lat').value.trim());
+  localStorage.setItem('sj_lon', $('lon').value.trim());
+  localStorage.setItem('sj_theme', document.querySelector('input[name=theme]:checked').value);
+}
+
+/* ---- 主流程 ---- */
+async function writeFrame(chr, frame, name) {
+  await chr.writeValueWithResponse(frame);
+  log('ok', `${name} 已写入（${frame.length}B）`);
+}
+
+$('geo').onclick = () => new Promise((resolve) => {
+  if (!navigator.geolocation) {
+    log('err', '浏览器不支持定位,请手动填坐标');
+    return resolve();
+  }
+  $('geo').disabled = true;
+  navigator.geolocation.getCurrentPosition((pos) => {
+    $('lat').value = pos.coords.latitude.toFixed(6);
+    $('lon').value = pos.coords.longitude.toFixed(6);
+    $('geo').disabled = false;
+    log('ok', '已填入当前位置');
+    resolve();
+  }, (err) => {
+    $('geo').disabled = false;
+    log('err', `定位失败:${err.message}`);
+    resolve();
+  }, { enableHighAccuracy: true, timeout: 10000 });
+});
+
+$('connect').onclick = async () => {
+  saveCfg();
+  $('log').innerHTML = '';
+  $('connect').disabled = true;
+
+  try {
+    if (!('bluetooth' in navigator)) {
+      log('err', '此浏览器没有 Web Bluetooth。请用安卓 Chrome(或 Edge)。');
+      return;
+    }
+
+    /* 1) 选设备 */
+    log('dim', '选择设备…');
+    let device;
+    try {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'FoloPassport' }],
+        optionalServices: [SVC_UUID],
+      });
+    } catch (e) {
+      log('err', `选择设备失败:${e.message}`);
+      return;
+    }
+    log('ok', `已选 ${device.name}`);
+
+    /* 2) 连接 + 拿特征 */
+    device.addEventListener('gattserverdisconnected', () => {
+      log('dim', '设备已断开（同步窗仍在计时,可重新连接）');
+      $('connect').disabled = false;
+    });
+    const server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC_UUID);
+    const ch = {};
+    for (const [k, u] of Object.entries(CHR)) ch[k] = await svc.getCharacteristic(u);
+    log('ok', 'GATT 已连接');
+
+    /* 3) 先读设备状态(主题/电量),再决定推什么 */
+    let devTheme = 1;
+    try {
+      const st = parseStatus(await ch.status.readValue());
+      devTheme = st.theme;
+      log('dim', `设备:电量 ${st.batt === null ? '未知' : st.batt + '%'},` +
+        `${st.minSinceSync === null ? '从未同步' : st.minSinceSync + ' 分钟前同步过'}`);
+    } catch (e) {
+      log('dim', '读状态失败(继续推送):' + e.message);
+    }
+
+    /* 4) CONFIG:时间 + 坐标 + 主题(页面选择优先于设备当前值) */
+    const theme = Number(document.querySelector('input[name=theme]:checked').value);
+    const epoch = Math.floor(Date.now() / 1000);
+    const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      log('err', '坐标没填:填一下,或点「用当前位置」');
+      return;
+    }
+    await writeFrame(ch.config, packConfig(theme, epoch,
+      Math.round(lat * 1e6), Math.round(lon * 1e6)), '时间/坐标/主题');
+
+    /* 5) 和风天气(拉不到就只推时间/坐标/主题) */
+    const host = $('qhost').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const key = $('qkey').value.trim();
+    if (!host || !key) {
+      log('dim', '未填和风 host/key:本次只同步时间/坐标/主题');
+    } else {
+      log('dim', '拉取和风天气…');
+      let wx;
+      try {
+        wx = await fetchWeather(host, key, lat, lon);
+      } catch (e) {
+        log('err', `和风拉取失败:${e.message}`);
+        log('dim', '本次只同步时间/坐标/主题');
+        wx = null;
+      }
+      if (wx) {
+        const wxEpoch = Math.floor(Date.now() / 1000);
+        await writeFrame(ch.wxNow, packWxNow(wx.now, wxEpoch), '实况天气');
+        await writeFrame(ch.wxDaily, packWxDaily(wx.daily), '三日预报');
+      }
+    }
+
+    /* 6) 回执 */
+    log('ok', '同步完成。回表盘看效果;重启后时间/主题/天气仍在。');
+  } catch (e) {
+    log('err', `失败:${e.message}`);
+  } finally {
+    $('connect').disabled = false;
+  }
+};
+
+/* ---- 初始化 ---- */
+if (!window.isSecureContext) $('banner').style.display = 'block';
+if (!('bluetooth' in navigator)) {
+  $('status').textContent = '此浏览器不支持 Web Bluetooth(请用安卓 Chrome)';
+}
+loadCfg();
+</script>
+</body>
+</html>
