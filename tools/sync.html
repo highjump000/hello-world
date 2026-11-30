@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
 <title>时景·六爻 同步</title>
 <style>
   :root {
@@ -92,8 +93,10 @@ const CHR = {
   wxNow:   '8e7c5b12-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
   wxDaily: '8e7c5b13-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
   status:  '8e7c5b14-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  air:     '8e7c5b15-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
 };
-const FRAME_CONFIG = 20, FRAME_WX_NOW = 16, FRAME_WX_DAILY = 16, FRAME_STATUS = 8;
+const FRAME_CONFIG = 20, FRAME_WX_NOW = 16, FRAME_WX_DAILY = 16, FRAME_AIR = 12,
+      FRAME_STATUS = 8;
 const MAGIC = 0x4A53, VER = 1;
 const ICON_UNKNOWN = 0xFF, WIND_UNKNOWN = 0xFF, BATT_UNKNOWN = 0xFF, MIN_NEVER = 0xFFFF;
 
@@ -148,9 +151,26 @@ function windIdxFromDeg(deg) {
   if (!Number.isFinite(n)) return WIND_UNKNOWN;
   return Math.round(n / 22.5) % 16;
 }
+/* 和风新版三位图标码 → 设备内部紧凑枚举(与 main/weather_model.c 的 icon_from_qw3
+ * 一一对应)。必须先归一再打包:线上 icon_raw 只有 u8,存不下 305 这类码。 */
+const QW_ICON3 = {
+  100:0, 101:2, 102:3, 103:4, 104:6,
+  150:1, 151:3, 152:5, 153:6,
+  300:13, 301:13, 350:13, 302:15, 304:15, 303:16,
+  305:7, 309:7, 314:7, 306:8, 315:8, 307:9, 308:9, 316:9,
+  310:10, 317:10, 351:10, 311:11, 312:12, 318:12,
+  313:24, 399:17, 404:22, 405:22, 406:23, 502:53, 503:35, 504:35,
+};
 function iconRaw(code) {
   const n = Number(code);
-  return (Number.isFinite(n) && n >= 0 && n <= 99) ? n : ICON_UNKNOWN;
+  if (!Number.isInteger(n) || n < 0 || n > 999) return ICON_UNKNOWN;
+  if (n <= 99) return n;                    /* 旧版 0..99 码即内部枚举 */
+  if (QW_ICON3[n] !== undefined) return QW_ICON3[n];
+  if (n >= 400 && n <= 499) return 25;      /* 雪族 */
+  if (n >= 500 && n <= 519) return 40;      /* 雾族 */
+  if (n >= 520 && n <= 529) return 35;      /* 沙尘暴族 */
+  if (n >= 530 && n <= 599) return 53;      /* 霾族 */
+  return ICON_UNKNOWN;
 }
 
 function packWxNow(now, epoch) {
@@ -224,6 +244,27 @@ async function fetchWeather(host, key, lat, lon) {
     qwGet(host, '/v7/grid-weather/3d', key, lat, lon),
   ]);
   return { now: now.now, daily: d3.daily };
+}
+
+/* 空气质量(和风独立接口,部分套餐未开通;失败就跳过,不影响天气) */
+async function fetchAir(host, key, lat, lon) {
+  const resp = await qwGet(host, '/v7/air/now', key, lat, lon);
+  const now = resp.now || {};
+  const pm25 = Math.round(Number(now.pm2p5));
+  const aqi = Math.round(Number(now.aqi));
+  if (!Number.isFinite(pm25) || pm25 < 0 || pm25 > 2000) {
+    throw new Error('PM2.5 数值异常');
+  }
+  return { pm25, aqi: Number.isFinite(aqi) ? Math.max(0, Math.min(500, aqi)) : 0 };
+}
+
+function packAir(air, epoch) {
+  const p = new Uint8Array(8);
+  const dv = new DataView(p.buffer);
+  dv.setUint16(0, air.pm25, true);
+  dv.setUint16(2, air.aqi, true);
+  dv.setUint32(4, epoch, true);
+  return frameWithCrc(p);
 }
 
 /* ---- 配置持久化(只在手机) ---- */
@@ -352,6 +393,14 @@ $('connect').onclick = async () => {
         const wxEpoch = Math.floor(Date.now() / 1000);
         await writeFrame(ch.wxNow, packWxNow(wx.now, wxEpoch), '实况天气');
         await writeFrame(ch.wxDaily, packWxDaily(wx.daily), '三日预报');
+        /* 空气质量尽力而为:接口没开通/失败都只跳过,不报错 */
+        try {
+          const air = await fetchAir(host, key, lat, lon);
+          await writeFrame(ch.air, packAir(air, Math.floor(Date.now() / 1000)),
+            `空气质量(PM2.5 ${air.pm25})`);
+        } catch (e) {
+          log('dim', `空气质量跳过:${e.message}`);
+        }
       }
     }
 
