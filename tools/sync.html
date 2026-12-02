@@ -53,7 +53,7 @@
 </head>
 <body>
 <h1>时景·六爻 同步</h1>
-<div class="sub">手机上网当搬运工：把时间 / 坐标 / 主题 / 天气推给设备</div>
+<div class="sub">手机上网当搬运工：把时间 / 坐标 / 主题 / 天气 / 头像姓名推给设备</div>
 <div class="banner" id="banner">
   当前不是 https 安全上下文，浏览器不会提供蓝牙接口。请通过 https 地址打开本页。
 </div>
@@ -79,6 +79,30 @@
   </div>
 </section>
 
+<section>
+  <h2>电子身份证（表盘左上角的身份带）</h2>
+  <div class="row" style="align-items:flex-start">
+    <div style="flex:0 0 76px">
+      <canvas id="photoView" width="72" height="72" style="display:none;
+        border-radius:8px; image-rendering:pixelated; border:1px solid var(--edge)">
+      </canvas>
+      <div id="photoSlot" style="width:72px; height:72px; border:1px dashed var(--edge);
+        border-radius:8px; display:flex; align-items:center; justify-content:center;
+        color:var(--mut); font-size:12px">头像</div>
+    </div>
+    <div style="flex:1">
+      <label>姓名（≤8 个汉字；生僻字会按设备字库校验）</label>
+      <input type="text" id="idname" maxlength="24">
+      <label>签名（≤12 个汉字，可空）</label>
+      <input type="text" id="idtag" maxlength="36">
+    </div>
+  </div>
+  <button class="ghost" id="photoPick">选择头像照片（方图居中裁 72×72）</button>
+  <input type="file" id="photo" accept="image/*" style="display:none">
+  <div class="status" id="idcheck"></div>
+  <div class="status" id="idprog"></div>
+</section>
+
 <button id="connect">连接设备并同步</button>
 <div class="status" id="status">设备需先进入「蓝牙同步」页（长按右中键）</div>
 <section style="margin-top:12px"><div id="log"></div></section>
@@ -94,11 +118,17 @@ const CHR = {
   wxDaily: '8e7c5b13-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
   status:  '8e7c5b14-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
   air:     '8e7c5b15-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  idMeta:  '8e7c5b16-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  idChunk: '8e7c5b17-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
 };
 const FRAME_CONFIG = 20, FRAME_WX_NOW = 16, FRAME_WX_DAILY = 16, FRAME_AIR = 12,
       FRAME_STATUS = 8;
 const MAGIC = 0x4A53, VER = 1;
 const ICON_UNKNOWN = 0xFF, WIND_UNKNOWN = 0xFF, BATT_UNKNOWN = 0xFF, MIN_NEVER = 0xFFFF;
+/* 电子身份证:与固件 id_card.h / ble_sync_proto.h 对齐 */
+const ID_PHOTO_W = 72, ID_PHOTO_BYTES = ID_PHOTO_W * ID_PHOTO_W * 2; /* RGB565 */
+const ID_NAME_MAX_BYTES = 24, ID_TAG_MAX_BYTES = 36;
+const ID_CHUNK_START = 244, ID_CHUNK_FLOOR = 80, ID_CHUNK_SHRINK = 20;
 
 const $ = id => document.getElementById(id);
 const log = (cls, text) => {
@@ -213,6 +243,7 @@ function parseStatus(input) {
     batt: u8[3] === BATT_UNKNOWN ? null : u8[3],
     minSinceSync: dv.getUint16(4, true) === MIN_NEVER ? null : dv.getUint16(4, true),
     windowOpen: (u8[6] & 0x01) !== 0,
+    idValid: (u8[6] & 0x02) !== 0, /* bit1:设备已有电子身份证资料 */
   };
 }
 
@@ -287,10 +318,228 @@ function saveCfg() {
   localStorage.setItem('sj_theme', document.querySelector('input[name=theme]:checked').value);
 }
 
+/* ---- 电子身份证:头像转 RGB565 + 字库校验(与固件字体子集同源) ---- */
+const utf8Len = s => new TextEncoder().encode(s).length;
+let idPhoto = null; /* Uint8Array(10368) RGB565 小端,与设备 id_card.c 一致 */
+
+/* 字库覆盖清单(make_fonts.sh 生成的 font_coverage.json)。
+ * false = 加载失败,校验跳过(推送不拦,但表盘可能出空格,日志会提醒)。 */
+let coverage = undefined;
+async function ensureCoverage() {
+  if (coverage !== undefined) return coverage;
+  try {
+    const r = await fetch('font_coverage.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    coverage = await r.json();
+  } catch (e) {
+    coverage = false;
+    log('dim', `字库清单加载失败(${e.message}),跳过生僻字校验`);
+  }
+  return coverage;
+}
+
+/* 画布 72×72 显示 RGB565 原始字节(恢复本地缓存时用) */
+function showPhotoBytes(bytes) {
+  const c = $('photoView');
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(ID_PHOTO_W, ID_PHOTO_W);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 0; i < ID_PHOTO_W * ID_PHOTO_W; i++) {
+    const v = dv.getUint16(i * 2, true);
+    img.data[i * 4 + 0] = ((v >> 11) & 0x1F) << 3;
+    img.data[i * 4 + 1] = ((v >> 5) & 0x3F) << 2;
+    img.data[i * 4 + 2] = (v & 0x1F) << 3;
+    img.data[i * 4 + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  c.style.display = 'block';
+  $('photoSlot').style.display = 'none';
+}
+
+/* 选图 → 居中裁方 → 72×72 → RGB565 小端;设备端零图像处理,重活全在手机 */
+function photoFromSource(src) {
+  const side = Math.min(src.width, src.height);
+  const c = $('photoView');
+  c.width = ID_PHOTO_W; c.height = ID_PHOTO_W;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(src, (src.width - side) / 2, (src.height - side) / 2,
+                side, side, 0, 0, ID_PHOTO_W, ID_PHOTO_W);
+  const px = ctx.getImageData(0, 0, ID_PHOTO_W, ID_PHOTO_W).data;
+  const out = new Uint8Array(ID_PHOTO_BYTES);
+  const dv = new DataView(out.buffer);
+  for (let i = 0; i < ID_PHOTO_W * ID_PHOTO_W; i++) {
+    const v = ((px[i * 4] >> 3) << 11) | ((px[i * 4 + 1] >> 2) << 5) | (px[i * 4 + 2] >> 3);
+    dv.setUint16(i * 2, v, true);
+  }
+  return out;
+}
+
+function b64FromBytes(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+function bytesFromB64(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/* 姓名签名实时校验:字节上限 + 字库覆盖。返回 false 则同步时跳过身份资料。 */
+async function validateId() {
+  const name = $('idname').value.trim(), tag = $('idtag').value.trim();
+  localStorage.setItem('sj_id_name', name);
+  localStorage.setItem('sj_id_tag', tag);
+  const nb = utf8Len(name), tb = utf8Len(tag);
+  const el = $('idcheck');
+  if (nb > ID_NAME_MAX_BYTES) {
+    el.textContent = `姓名超长:${nb}/24 字节(一个汉字 3 字节,最多 8 个)`;
+    return false;
+  }
+  if (tb > ID_TAG_MAX_BYTES) {
+    el.textContent = `签名超长:${tb}/36 字节(一个汉字 3 字节,最多 12 个)`;
+    return false;
+  }
+  const cov = await ensureCoverage();
+  if (cov) {
+    let missing = '';
+    for (const ch of name + tag) {
+      const cp = ch.codePointAt(0);
+      const inAscii = cp >= cov.ascii_lo && cp <= cov.ascii_hi;
+      if (!inAscii && !cov.cps.includes(cp) && !missing.includes(ch)) missing += ch;
+    }
+    if (missing) {
+      el.textContent = `设备字库没有这些字:${missing}。换个说法,推上去会显示成空格`;
+      return false;
+    }
+  }
+  if (!name && !idPhoto) { el.textContent = '姓名和头像都填好并同步一次,表盘左上角就有身份带'; return true; }
+  if (!idPhoto) { el.textContent = '还差头像:点「选择头像照片」'; return false; }
+  if (!name) { el.textContent = '还差姓名:设备要求姓名非空'; return false; }
+  el.textContent = `就绪:姓名 ${nb}/24 字节,签名 ${tb}/36 字节,同步时会推到表盘`;
+  return true;
+}
+
+$('photoPick').onclick = () => $('photo').click();
+$('photo').onchange = async () => {
+  const f = $('photo').files[0];
+  $('photo').value = ''; /* 允许重选同一张也触发 change */
+  if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f);
+    idPhoto = photoFromSource(bmp);
+    localStorage.setItem('sj_id_photo', b64FromBytes(idPhoto));
+    $('idprog').textContent = '';
+    log('ok', `头像已就绪(${f.name || '照片'},转成 ${ID_PHOTO_BYTES}B RGB565)`);
+    validateId();
+  } catch (e) {
+    log('err', `照片处理失败:${e.message}`);
+  }
+};
+$('idname').addEventListener('input', validateId);
+$('idtag').addEventListener('input', validateId);
+
+function loadIdCfg() {
+  $('idname').value = localStorage.getItem('sj_id_name') || '';
+  $('idtag').value = localStorage.getItem('sj_id_tag') || '';
+  const saved = localStorage.getItem('sj_id_photo');
+  if (saved) {
+    try {
+      idPhoto = bytesFromB64(saved);
+      if (idPhoto.length !== ID_PHOTO_BYTES) throw new Error('长度不符');
+      showPhotoBytes(idPhoto);
+    } catch (e) {
+      localStorage.removeItem('sj_id_photo');
+      idPhoto = null;
+    }
+  }
+  validateId();
+}
+
 /* ---- 主流程 ---- */
 async function writeFrame(chr, frame, name) {
   await chr.writeValueWithResponse(frame);
   log('ok', `${name} 已写入（${frame.length}B）`);
+}
+
+/* ID_META(75B):u16 magic u8 ver u8 name_len u8[24]name u8 tag_len u8[36]tag
+ * u16 photo_len u32 photo_crc u32 crc32 —— 字段偏移与固件 parse_id_meta 一致 */
+function packIdMeta(name, tag) {
+  const ne = new TextEncoder().encode(name), te = new TextEncoder().encode(tag);
+  const p = new Uint8Array(71);
+  const dv = new DataView(p.buffer);
+  dv.setUint16(0, MAGIC, true);
+  p[2] = VER;
+  p[3] = ne.length;  p.set(ne, 4);
+  p[28] = te.length; p.set(te, 29);
+  dv.setUint16(65, ID_PHOTO_BYTES, true);
+  dv.setUint32(67, crc32(idPhoto), true);
+  return frameWithCrc(p);
+}
+
+/* ID_CHUNK:u16 offset + 照片块(变长,收齐后由 photo_crc 统一校验) */
+function packChunk(off, n) {
+  const f = new Uint8Array(2 + n);
+  f[0] = off & 0xFF;
+  f[1] = (off >> 8) & 0xFF;
+  f.set(idPhoto.subarray(off, off + n), 2);
+  return f;
+}
+
+/* 照片整传:每块 244B(MTU 247 安全线);被拒则缩 20B 重传同一块,
+ * 缩到 80B 还不行就放弃。设备队列深 8,逐块 await 有天然背压。 */
+async function sendIdCard(ch) {
+  const name = $('idname').value.trim(), tag = $('idtag').value.trim();
+  const nb = utf8Len(name), tb = utf8Len(tag);
+  if (!name && !idPhoto) return;          /* 没填身份资料:静默跳过 */
+  if (nb > ID_NAME_MAX_BYTES || tb > ID_TAG_MAX_BYTES) return; /* validateId 已拦 */
+  if (!idPhoto) {
+    log('dim', '身份资料:姓名已填但头像没选,本次跳过');
+    return;
+  }
+  if (!name) {
+    log('dim', '身份资料:头像已选但姓名没填,设备要求姓名非空,本次跳过');
+    return;
+  }
+  const cov = await ensureCoverage();
+  if (cov) {
+    let missing = '';
+    for (const c of name + tag) {
+      const cp = c.codePointAt(0);
+      if (!(cp >= cov.ascii_lo && cp <= cov.ascii_hi) && !cov.cps.includes(cp) &&
+          !missing.includes(c)) missing += c;
+    }
+    if (missing) {
+      log('dim', `身份资料:字库缺「${missing}」,本次跳过(避免表盘出空格)`);
+      return;
+    }
+  }
+
+  await writeFrame(ch.idMeta, packIdMeta(name, tag),
+    `身份资料(${name}${tag ? ' · ' + tag : ''})`);
+  log('dim', `开始传头像 ${ID_PHOTO_BYTES}B…`);
+  let size = ID_CHUNK_START;
+  const t0 = Date.now();
+  for (let off = 0; off < ID_PHOTO_BYTES;) {
+    const n = Math.min(size, ID_PHOTO_BYTES - off);
+    try {
+      await ch.idChunk.writeValueWithResponse(packChunk(off, n));
+    } catch (e) {
+      if (size <= ID_CHUNK_FLOOR) throw new Error(`头像块被拒(offset ${off}):${e.message}`);
+      size -= ID_CHUNK_SHRINK;
+      log('dim', `设备拒收,块降到 ${size}B 重传同一块`);
+      await new Promise(r => setTimeout(r, 80));
+      continue;
+    }
+    off += n;
+    $('idprog').textContent =
+      `头像 ${Math.round((off / ID_PHOTO_BYTES) * 100)}%（${size}B/块）`;
+  }
+  $('idprog').textContent =
+    `头像传完(${((Date.now() - t0) / 1000).toFixed(1)}s),设备校验 CRC 后落盘`;
 }
 
 $('geo').onclick = () => new Promise((resolve) => {
@@ -358,7 +607,8 @@ $('connect').onclick = async () => {
       const st = parseStatus(await ch.status.readValue());
       devTheme = st.theme;
       log('dim', `设备:电量 ${st.batt === null ? '未知' : st.batt + '%'},` +
-        `${st.minSinceSync === null ? '从未同步' : st.minSinceSync + ' 分钟前同步过'}`);
+        `${st.minSinceSync === null ? '从未同步' : st.minSinceSync + ' 分钟前同步过'},` +
+        `身份资料${st.idValid ? '已有' : '无'}`);
     } catch (e) {
       log('dim', '读状态失败(继续推送):' + e.message);
     }
@@ -404,8 +654,15 @@ $('connect').onclick = async () => {
       }
     }
 
+    /* 5b) 电子身份证:姓名签名 + 头像分块(没填就静默跳过) */
+    await sendIdCard(ch);
+
     /* 6) 回执 */
-    log('ok', '同步完成。回表盘看效果;重启后时间/主题/天气仍在。');
+    try {
+      const st2 = parseStatus(await ch.status.readValue());
+      if (st2.idValid) log('ok', '设备已收下身份资料并落盘,表盘左上角会出现身份带');
+    } catch (e) { /* 状态读失败不影响其他回执 */ }
+    log('ok', '同步完成。回表盘看效果;重启后时间/主题/天气/身份资料都在。');
   } catch (e) {
     log('err', `失败:${e.message}`);
   } finally {
@@ -419,6 +676,7 @@ if (!('bluetooth' in navigator)) {
   $('status').textContent = '此浏览器不支持 Web Bluetooth(请用安卓 Chrome)';
 }
 loadCfg();
+loadIdCfg();
 </script>
 </body>
 </html>
