@@ -97,8 +97,21 @@
       <input type="text" id="idtag" maxlength="36">
     </div>
   </div>
-  <button class="ghost" id="photoPick">选择头像照片（方图居中裁 72×72）</button>
+  <button class="ghost" id="photoPick">选择照片（截图也行，选完进裁剪框）</button>
   <input type="file" id="photo" accept="image/*" style="display:none">
+  <div id="cropBox" style="display:none; margin-top:12px">
+    <canvas id="cropCanvas" width="480" height="480" style="width:100%; aspect-ratio:1/1;
+      border-radius:10px; border:1px solid var(--edge); touch-action:none; display:block">
+    </canvas>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="cropZoomOut">缩小</button>
+      <button class="ghost" id="cropZoomIn">放大</button>
+      <button class="ghost" id="cropReset">重置</button>
+      <button class="ghost" id="cropRotate">转 90°</button>
+    </div>
+    <button id="cropOk">就裁这个</button>
+    <div class="status">单指拖动移位置，双指捏合或按钮缩放；方框里就是表盘显示的范围</div>
+  </div>
   <div class="status" id="idcheck"></div>
   <div class="status" id="idprog"></div>
 </section>
@@ -356,22 +369,113 @@ function showPhotoBytes(bytes) {
   $('photoSlot').style.display = 'none';
 }
 
-/* 选图 → 居中裁方 → 72×72 → RGB565 小端;设备端零图像处理,重活全在手机 */
-function photoFromSource(src) {
-  const side = Math.min(src.width, src.height);
-  const c = $('photoView');
-  c.width = ID_PHOTO_W; c.height = ID_PHOTO_W;
-  const ctx = c.getContext('2d', { willReadFrequently: true });
-  ctx.drawImage(src, (src.width - side) / 2, (src.height - side) / 2,
-                side, side, 0, 0, ID_PHOTO_W, ID_PHOTO_W);
+/* 裁剪编辑器:方框即取景(内部 CROP_N 分辨率),拖动平移、双指/按钮缩放。
+ * 图片必须始终盖满方框(min 缩放 = cover),确认后按方框区域生成 72×72。 */
+const CROP_N = 480, CROP_MAX_ZOOM = 8;
+const crop = { img: null, scale: 1, min: 1, x: 0, y: 0 };
+
+function cropRender() {
+  const c = $('cropCanvas'), ctx = c.getContext('2d');
+  const w = crop.img.width * crop.scale, h = crop.img.height * crop.scale;
+  crop.x = Math.max(CROP_N - w, Math.min(0, crop.x));
+  crop.y = Math.max(CROP_N - h, Math.min(0, crop.y));
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, CROP_N, CROP_N);
+  ctx.drawImage(crop.img, crop.x, crop.y, w, h);
+}
+function cropFit(img) {
+  crop.img = img;
+  crop.min = CROP_N / Math.min(img.width, img.height);
+  crop.scale = crop.min;
+  crop.x = (CROP_N - img.width * crop.scale) / 2;
+  crop.y = (CROP_N - img.height * crop.scale) / 2;
+  cropRender();
+}
+function cropZoomAt(factor, cx, cy) { /* cx,cy = 缩放锚点(canvas 坐标) */
+  const ns = Math.max(crop.min, Math.min(crop.min * CROP_MAX_ZOOM, crop.scale * factor));
+  const k = ns / crop.scale;
+  crop.x = cx - (cx - crop.x) * k;
+  crop.y = cy - (cy - crop.y) * k;
+  crop.scale = ns;
+  cropRender();
+}
+(() => { /* 单指平移 / 双指捏合(pointer events,坐标换算到内部分辨率) */
+  const c = $('cropCanvas');
+  const pts = new Map();
+  let last = null, lastDist = 0;
+  const pos = (e) => {
+    const r = c.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * (CROP_N / r.width),
+             y: (e.clientY - r.top) * (CROP_N / r.height) };
+  };
+  c.addEventListener('pointerdown', (e) => {
+    c.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, pos(e));
+    const a = [...pts.values()];
+    last = a[0];
+    lastDist = a.length === 2 ? Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) : 0;
+    e.preventDefault();
+  });
+  c.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, pos(e));
+    const a = [...pts.values()];
+    if (a.length === 1 && last) {
+      crop.x += a[0].x - last.x;
+      crop.y += a[0].y - last.y;
+      last = a[0];
+      cropRender();
+    } else if (a.length === 2) {
+      const d = Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y);
+      if (lastDist > 0 && d > 0) {
+        cropZoomAt(d / lastDist, (a[0].x + a[1].x) / 2, (a[0].y + a[1].y) / 2);
+      }
+      lastDist = d;
+    }
+  });
+  const up = (e) => {
+    pts.delete(e.pointerId);
+    last = [...pts.values()][0] || null;
+    lastDist = 0;
+  };
+  c.addEventListener('pointerup', up);
+  c.addEventListener('pointercancel', up);
+})();
+$('cropZoomIn').onclick = () => cropZoomAt(1.25, CROP_N / 2, CROP_N / 2);
+$('cropZoomOut').onclick = () => cropZoomAt(0.8, CROP_N / 2, CROP_N / 2);
+$('cropReset').onclick = () => cropFit(crop.img);
+$('cropRotate').onclick = () => { /* 90° 旋转后当新图用(截图竖横切换) */
+  const src = crop.img, c = document.createElement('canvas');
+  c.width = src.height; c.height = src.width;
+  const ctx = c.getContext('2d');
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(src, -src.width / 2, -src.height / 2);
+  cropFit(c);
+};
+$('cropOk').onclick = () => { /* 方框区域 → 72×72 → RGB565 小端 */
+  const out = document.createElement('canvas');
+  out.width = ID_PHOTO_W; out.height = ID_PHOTO_W;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(crop.img, -crop.x / crop.scale, -crop.y / crop.scale,
+                CROP_N / crop.scale, CROP_N / crop.scale, 0, 0, ID_PHOTO_W, ID_PHOTO_W);
   const px = ctx.getImageData(0, 0, ID_PHOTO_W, ID_PHOTO_W).data;
-  const out = new Uint8Array(ID_PHOTO_BYTES);
-  const dv = new DataView(out.buffer);
+  const bytes = new Uint8Array(ID_PHOTO_BYTES);
+  const dv = new DataView(bytes.buffer);
   for (let i = 0; i < ID_PHOTO_W * ID_PHOTO_W; i++) {
     const v = ((px[i * 4] >> 3) << 11) | ((px[i * 4 + 1] >> 2) << 5) | (px[i * 4 + 2] >> 3);
     dv.setUint16(i * 2, v, true);
   }
-  return out;
+  setIdPhoto(bytes);
+};
+function setIdPhoto(bytes) {
+  idPhoto = bytes;
+  showPhotoBytes(idPhoto);
+  localStorage.setItem('sj_id_photo', b64FromBytes(idPhoto));
+  $('cropBox').style.display = 'none';
+  $('idprog').textContent = '';
+  log('ok', `头像已就绪(裁剪完成,${ID_PHOTO_BYTES}B RGB565)`);
+  validateId();
 }
 
 function b64FromBytes(bytes) {
@@ -429,14 +533,17 @@ $('photo').onchange = async () => {
   $('photo').value = ''; /* 允许重选同一张也触发 change */
   if (!f) return;
   try {
-    const bmp = await createImageBitmap(f);
-    idPhoto = photoFromSource(bmp);
-    localStorage.setItem('sj_id_photo', b64FromBytes(idPhoto));
-    $('idprog').textContent = '';
-    log('ok', `头像已就绪(${f.name || '照片'},转成 ${ID_PHOTO_BYTES}B RGB565)`);
-    validateId();
+    let bmp;
+    try { /* from-image:按 EXIF 方向摆正手机原图 */
+      bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
+    } catch (_) {
+      bmp = await createImageBitmap(f);
+    }
+    cropFit(bmp);
+    $('cropBox').style.display = 'block';
+    log('dim', '拖动/双指调整头像范围,点「就裁这个」完成(截图也能裁)');
   } catch (e) {
-    log('err', `照片处理失败:${e.message}`);
+    log('err', `照片读取失败:${e.message}`);
   }
 };
 $('idname').addEventListener('input', validateId);
