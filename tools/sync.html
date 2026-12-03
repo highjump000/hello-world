@@ -49,12 +49,13 @@
   #log .err::before { content: "✗ "; color: var(--acc); }
   #log .dim { color: var(--mut); }
   .status { font-size: 13px; color: var(--mut); margin-top: 8px; }
+  .status.bad { color: var(--acc); font-weight: 600; }
 </style>
 </head>
 <body>
 <h1>时景·六爻 同步</h1>
 <div class="sub">手机上网当搬运工：把时间 / 坐标 / 主题 / 天气 / 头像姓名推给设备</div>
-<div class="status" id="verline">页面版本 v3 · 2026-12-03（有「电子身份证」区）。看不到这行 = 手机缓存了旧版，请强制刷新</div>
+<div class="status" id="verline">页面版本 v4 · 2026-12-03（常用字库 + 跳过原因红字提示）。看不到这行 = 缓存了旧版，请强制刷新</div>
 <div class="banner" id="banner">
   当前不是 https 安全上下文，浏览器不会提供蓝牙接口。请通过 https 地址打开本页。
 </div>
@@ -500,13 +501,13 @@ async function validateId() {
   localStorage.setItem('sj_id_tag', tag);
   const nb = utf8Len(name), tb = utf8Len(tag);
   const el = $('idcheck');
+  const fail = (msg) => { el.textContent = msg; el.className = 'status bad'; return false; };
+  const hint = (msg) => { el.textContent = msg; el.className = 'status'; return true; };
   if (nb > ID_NAME_MAX_BYTES) {
-    el.textContent = `姓名超长:${nb}/24 字节(一个汉字 3 字节,最多 8 个)`;
-    return false;
+    return fail(`姓名超长:${nb}/24 字节(一个汉字 3 字节,最多 8 个)`);
   }
   if (tb > ID_TAG_MAX_BYTES) {
-    el.textContent = `签名超长:${tb}/36 字节(一个汉字 3 字节,最多 12 个)`;
-    return false;
+    return fail(`签名超长:${tb}/36 字节(一个汉字 3 字节,最多 12 个)`);
   }
   const cov = await ensureCoverage();
   if (cov) {
@@ -517,15 +518,13 @@ async function validateId() {
       if (!inAscii && !cov.cps.includes(cp) && !missing.includes(ch)) missing += ch;
     }
     if (missing) {
-      el.textContent = `设备字库没有这些字:${missing}。换个说法,推上去会显示成空格`;
-      return false;
+      return fail(`设备字库没有这些字:${missing}。换个说法;固件烧了常用字版后此处应很少出现`);
     }
   }
-  if (!name && !idPhoto) { el.textContent = '姓名和头像都填好并同步一次,表盘左上角就有身份带'; return true; }
-  if (!idPhoto) { el.textContent = '还差头像:点「选择头像照片」'; return false; }
-  if (!name) { el.textContent = '还差姓名:设备要求姓名非空'; return false; }
-  el.textContent = `就绪:姓名 ${nb}/24 字节,签名 ${tb}/36 字节,同步时会推到表盘`;
-  return true;
+  if (!name && !idPhoto) return hint('姓名和头像都填好并同步一次,表盘左上角就有身份带');
+  if (!idPhoto) return fail('还差头像:选照片并点「就裁这个」,否则同步会跳过身份资料');
+  if (!name) return fail('还差姓名:设备要求姓名非空');
+  return hint(`就绪:姓名 ${nb}/24 字节,签名 ${tb}/36 字节,同步时会推到表盘`);
 }
 
 $('photoPick').onclick = () => $('photo').click();
@@ -603,13 +602,16 @@ async function sendIdCard(ch) {
   const name = $('idname').value.trim(), tag = $('idtag').value.trim();
   const nb = utf8Len(name), tb = utf8Len(tag);
   if (!name && !idPhoto) return;          /* 没填身份资料:静默跳过 */
-  if (nb > ID_NAME_MAX_BYTES || tb > ID_TAG_MAX_BYTES) return; /* validateId 已拦 */
+  if (nb > ID_NAME_MAX_BYTES || tb > ID_TAG_MAX_BYTES) {
+    log('err', '身份资料没推:姓名/签名超字节上限,改短后重新同步');
+    return;
+  }
   if (!idPhoto) {
-    log('dim', '身份资料:姓名已填但头像没选,本次跳过');
+    log('err', '身份资料没推:姓名已填但头像没裁——去「电子身份证」区选照片,点「就裁这个」,再同步一次');
     return;
   }
   if (!name) {
-    log('dim', '身份资料:头像已选但姓名没填,设备要求姓名非空,本次跳过');
+    log('err', '身份资料没推:头像已选但姓名没填,设备要求姓名非空');
     return;
   }
   const cov = await ensureCoverage();
@@ -621,7 +623,7 @@ async function sendIdCard(ch) {
           !missing.includes(c)) missing += c;
     }
     if (missing) {
-      log('dim', `身份资料:字库缺「${missing}」,本次跳过(避免表盘出空格)`);
+      log('err', `身份资料没推:设备字库缺「${missing}」——换个字再同步,或告诉我把字加进固件字库`);
       return;
     }
   }
@@ -727,12 +729,16 @@ $('connect').onclick = async () => {
     const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value);
     const latI = Number.isFinite(lat) && Math.abs(lat) <= 90 ? Math.round(lat * 1e6) : 0;
     const lonI = Number.isFinite(lon) && Math.abs(lon) <= 180 ? Math.round(lon * 1e6) : 0;
+    const host = $('qhost').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const key = $('qkey').value.trim();
+    const idName = $('idname').value.trim();
+    log('dim', '本次推送:' + (latI && lonI ? '时间/坐标' : '时间') + '/主题' +
+      (host && key && latI && lonI ? ' + 天气' : '') +
+      (idName && idPhoto ? ` + 身份资料(${idName})` : ''));
     await writeFrame(ch.config, packConfig(theme, epoch, latI, lonI),
       latI && lonI ? '时间/坐标/主题' : '时间/主题');
 
     /* 5) 和风天气(需要坐标;拉不到就只推时间/坐标/主题) */
-    const host = $('qhost').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
-    const key = $('qkey').value.trim();
     if (!(latI && lonI)) {
       log('dim', '坐标没填:本次跳过天气(时间/主题已推送)。填好坐标再同步一次即可');
     } else if (!host || !key) {
