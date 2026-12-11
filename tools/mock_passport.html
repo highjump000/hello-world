@@ -130,61 +130,122 @@ function hexPanel(x, y, w, h, innerHTML) {
 const hx = (txt, size, color, cls) =>
   `<div class="${cls || ''}" style="font-size:${size}px;line-height:${size}px;color:${color}">${txt}</div>`;
 
-/* NERV 指挥室版式:信息全部装进六边形 */
+/* NERV 指挥室 v4:密集指挥台——背景六边形矩阵墙 + 细线读数框 + MAGI 三机 + 同步波形;半透明红只做面板,不做大色块 */
 function renderNerv(P, off) {
-  /* 顶部警戒条纹 */
-  el('', 0, 0, 240, 7, null, 0, null, {}).className = 'el nerv-stripes';
-  /* 电量(红) + MAGI 标识 */
-  const bg = el('batt', 240-10-22, 11, 22, 11, null, 0, null, {});
+  /* 背景六边形矩阵墙:先画垫底,透明度按行列扰动,有机体感 */
+  for (let r = 0; r < 15; r++) {
+    for (let c = 0; c < 8; c++) {
+      const h = document.createElement('div');
+      h.className = 'el';
+      h.style.cssText = `left:${c * 31 + (r % 2 ? 15 : 0) - 8}px;top:${r * 22 - 6}px;` +
+        'width:22px;height:24px;clip-path:var(--hexclip);' +
+        `background:rgba(224,49,49,${0.05 + ((r * 7 + c * 3) % 5) * 0.02})`;
+      $('scr').appendChild(h);
+    }
+  }
+  /* 顶部警戒条纹 + 系统条(MAGI 标识 + 电量) */
+  el('', 0, 0, 240, 5, null, 0, null, {}).className = 'el nerv-stripes';
+  el('mono', 8, 9, 150, 12, 'MAGI SYSTEM // WATCHFACE', 8, '#C96A6A');
+  const bg = el('batt', 240-10-22, 9, 22, 11, null, 0, null, {});
   const f = document.createElement('div');
   f.className = 'fill'; f.style.width = '13px'; f.style.background = '#E03131';
   bg.appendChild(f);
-  el('', 240-10-22-34, 9, 32, 14, '72%', 13, P.mut, {textAlign:'right'});
-  el('hex', 8, 11, 26, 26, null, 0, null, {});
+  el('', 240-10-22-34, 7, 32, 14, '72%', 13, P.mut, {textAlign:'right'});
+  /* 四角托架:L 形红角标,fx/fy 镜像出右上/左下/右下 */
+  corner(4, 24, 0, 0); corner(226, 24, 1, 0);
+  corner(4, 306, 0, 1); corner(226, 306, 1, 1);
 
-  const red = 'rgba(224,49,49,';
-  if (hasId) {
-    /* 身份带(保持矩形):照片 + 姓名 + 签名 */
-    el('', 12, 12, 72, 72, null, 0, null, {
-      background: 'linear-gradient(135deg,#D96A45,#8A3FA0 55%,#2E86AB)',
-      borderRadius: '10px', border: '1px solid ' + P.edge,
+  /* 细线读数框:1px 红框 + 半透明红底,mono 标签 + 正文 */
+  function readout(x, y, w, h, rows) {
+    const b = el('', x, y, w, h, null, 0, null, {
+      border: '1px solid rgba(224,49,49,.45)',
+      background: 'rgba(224,49,49,.10)',
     });
-    el('', 96, 14, 132, 20, '王小明', 20, P.ink);
-    el('', 96, 44, 132, 16, '桂林', 16, P.mut);
-    /* 时钟六边形 */
-    hexPanel(64, 92, 112, 118,
-      hx('LOCAL TIME', 8, '#C96A6A', 'mono') + hx('<span class="clock">14:30</span>', 36, P.ink));
-    /* 日期六边形 / 天气六边形 */
-    hexPanel(8, 216, 110, 94,
-      hx('DATE', 8, '#C96A6A', 'mono') + hx('12月10日', 14, P.ink) +
-      hx('周三', 18, P.verm));
-    hexPanel(122, 216, 110, 94,
-      hx('ATMOS', 8, '#C96A6A', 'mono') + hx('多云 5°', 18, P.ink) +
-      hx('高7° 低1°', 11, P.mut));
-    el('mono', 0, 314, 240, 10, 'PM2.5 34 · 12:03', 9, '#C96A6A', {textAlign:'center'});
-    el('hint', 240-52, 292, 50, 16, 'OK 起卦', 13, P.mut, {textAlign:'right'});
-    el('hint', 240-52, 176, 50, 16, '长按 同步', 13, P.mut, {textAlign:'right'});
+    rows.forEach((r, i) => {
+      const d = document.createElement('div');
+      d.style.cssText = `position:absolute;left:8px;top:${5 + i * 19}px;right:8px;` +
+        'font-size:12px;line-height:16px;font-family:ui-monospace,Menlo,monospace;' +
+        `color:${r[2] || P.ink}`;
+      d.innerHTML = `<span style="color:#C96A6A">${r[0]} </span>${r[1]}`;
+      b.appendChild(d);
+    });
+    return b;
+  }
+  /* MAGI 三机审议:天气三要素装进三台小六边形 */
+  function magi(y, h) {
+    [['CASPAR', '多云 5°'],
+     ['BALTHASAR', '西北 3级'],
+     ['MELCHIOR', 'PM2.5 34']].forEach((d, i) => {
+      hexPanel(8 + i * 76, y, 72, h,
+        hx(d[0], 7, '#C96A6A', 'mono') + hx(d[1], 13, P.ink));
+    });
+  }
+  /* 同步波形:细红折线(SVG),底下跟一行状态小字 */
+  function wave(y) {
+    const pts = [];
+    for (let x = 0; x <= 220; x += 4) {
+      const v = 11 + Math.sin(x / 18) * 7 * (0.6 + 0.4 * Math.sin(x / 57));
+      pts.push(`${x},${v.toFixed(1)}`);
+    }
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('width', '220');
+    svg.setAttribute('height', '22');
+    svg.style.cssText = 'position:absolute;left:10px;top:' + y + 'px';
+    const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    pl.setAttribute('points', pts.join(' '));
+    pl.setAttribute('fill', 'none');
+    pl.setAttribute('stroke', 'rgba(224,49,49,.75)');
+    pl.setAttribute('stroke-width', '1');
+    svg.appendChild(pl);
+    $('scr').appendChild(svg);
+    el('mono', 10, y + 22, 220, 10, 'SYNC WAVE · A.T. FIELD STABLE', 7, '#7A5560');
+  }
+
+  if (hasId) {
+    /* 身份带:照片 + 姓名 + 签名(矩形,红描边) */
+    el('', 12, 24, 72, 72, null, 0, null, {
+      background: 'linear-gradient(135deg,#D96A45,#8A3FA0 55%,#2E86AB)',
+      borderRadius: '10px', border: '1px solid rgba(224,49,49,.55)',
+    });
+    el('', 96, 26, 132, 20, '王小明', 20, P.ink);
+    el('', 96, 56, 132, 16, '桂林', 16, P.mut);
+    el('clock', 0, 102, 240, 40, '14:30', 34, P.ink);
+    el('mono', 0, 144, 240, 12, '12月10日 周三 · PATTERN:GREEN', 11, '#C96A6A', {textAlign:'center'});
+    readout(10, 162, 220, 44, [
+      ['RANGE', '高7° 低1° · 湿度42%'],
+      ['AIR', 'PM2.5 34 · AQI 58'],
+    ]);
+    magi(214, 76);
+    el('hint', 8, 294, 60, 16, '长按 同步', 13, P.mut);
+    el('hint', 240-52, 294, 50, 16, 'OK 起卦', 13, P.mut, {textAlign:'right'});
   } else {
-    /* 大时钟六边形 */
-    hexPanel(48, 14, 144, 158,
-      hx('LOCAL TIME', 9, '#C96A6A', 'mono') + hx('<span class="clock">14:30</span>', 52, P.ink));
-    /* 日期 / 天气 双六边形 */
-    hexPanel(8, 180, 110, 112,
-      hx('DATE', 9, '#C96A6A', 'mono') + hx('12月10日', 15, P.ink) +
-      hx('周三', 20, P.verm));
-    hexPanel(122, 180, 110, 112,
-      hx('ATMOS', 9, '#C96A6A', 'mono') + hx('多云 5°', 20, P.ink) +
-      hx('高7° 低1°', 12, P.mut));
-    el('mono', 0, 298, 240, 12, 'PM2.5 34 · 12:03 · 湿度42%', 11, '#C96A6A', {textAlign:'center'});
+    el('clock', 0, 22, 240, 56, '14:30', 48, P.ink);
+    el('mono', 0, 82, 240, 12, '12月10日 周三 · SYNC 12:03 · PATTERN:GREEN', 11, '#C96A6A', {textAlign:'center'});
+    readout(10, 100, 220, 62, [
+      ['TEMP', '多云 5°(体感 3°)'],
+      ['RANGE', '高7° 低1° · 湿度42%'],
+      ['AIR', 'PM2.5 34 · AQI 58 · 12:03'],
+    ]);
+    magi(170, 72);
+    wave(250);
     el('hint', 240-44, 34, 42, 16, '按 息屏', 13, P.mut, {textAlign:'right'});
+    el('hint', 8, 292, 60, 16, '长按 同步', 13, P.mut);
     el('hint', 240-44, 292, 42, 16, 'OK 起卦', 13, P.mut, {textAlign:'right'});
   }
-  el('mono', 0, 312, 240, 8,
+  el('mono', 0, 311, 240, 8,
      "GOD'S IN HIS HEAVEN. ALL'S RIGHT WITH THE WORLD.", 7, '#7A5560',
      {textAlign:'center', letterSpacing: '0.5px'});
+
+  /* L 形角标:fx/fy 控制镜像 */
+  function corner(x, y, fx, fy) {
+    const c = el('', x, y, 10, 10, null, 0, null, {});
+    c.style.cssText += ';border-top:2px solid rgba(224,49,49,.7);' +
+      'border-left:2px solid rgba(224,49,49,.7);' +
+      `transform:scale(${fx ? -1 : 1},${fy ? -1 : 1})`;
+    return c;
+  }
 }
 
-/* 宣纸/玄漆:与设备当前画面一致(坐标抄 ui_watch.c) */
 function renderClassic(P, off) {
   /* 电量角标 */
   const bg = el('batt', 240-10-22, 4+off, 22, 11, null, 0, null, {});
