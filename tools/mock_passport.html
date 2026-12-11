@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Passport 表盘 Mock(1:1 像素预览)</title>
+<style>
+  :root {
+    --bg: #161310; --ink: #E8E1D3; --mut: #8A8073;
+    --acc: #C25B45; --surf: #2A231B; --edge: #3A332B;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px; background: #1c1917; color: var(--ink);
+    font: 14px/1.6 -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .sub { color: var(--mut); font-size: 13px; text-align: center; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .controls button {
+    padding: 8px 14px; border: 1px solid var(--edge); border-radius: 8px;
+    background: var(--surf); color: var(--ink); font-size: 13px; cursor: pointer;
+  }
+  .controls button.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+  /* 设备外框:240×320 屏 ×2 倍放大 */
+  .frame {
+    width: 492px; padding: 6px; background: #0c0a09;
+    border: 1px solid #35302b; border-radius: 22px;
+  }
+  .stage {
+    position: relative; width: 240px; height: 320px;
+    transform: scale(2); transform-origin: top left;
+  }
+  .frame-inner { width: 480px; height: 640px; }
+  .screen { position: absolute; inset: 0; overflow: hidden; border-radius: 10px; }
+  .el { position: absolute; }
+  /* —— 各控件 —— */
+  .batt { border: 1px solid var(--mut); border-radius: 2px; }
+  .batt .fill { position: absolute; top: 2px; left: 2px; height: calc(100% - 4px); background: var(--mut); }
+  .clock { font-weight: 700; letter-spacing: 1px; width: 100%; text-align: center; }
+  .card {
+    background: var(--surf); border: 1px solid var(--edge); border-radius: 10px;
+  }
+  .card .row { position: absolute; left: 0; width: 100%; text-align: center; }
+  .hint { color: var(--mut); font-size: 13px; }
+  .rule { height: 2px; background: var(--edge); width: 44px; left: 98px; }
+  /* —— NERV 方案专属 —— */
+  .nerv-stripes {
+    background: repeating-linear-gradient(45deg, #F5C400 0 6px, #14141C 6px 12px);
+  }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .pattern {
+    border: 1px solid #9BE800; color: #9BE800; border-radius: 3px;
+    font-size: 9px; padding: 1px 4px; letter-spacing: 1px;
+  }
+  .hex {
+    width: 26px; height: 26px;
+    background: #7C4DFF; opacity: .85;
+    clip-path: polygon(25% 5%, 75% 5%, 100% 50%, 75% 95%, 25% 95%, 0 50%);
+  }
+</style>
+</head>
+<body>
+<h1>Passport 表盘 Mock</h1>
+<div class="sub">240×320 逐像素 1:1(坐标抄自 ui_watch.c)· 先看效果再烧录</div>
+
+<div class="controls">
+  <button id="t0" onclick="setTheme(0)">宣纸(亮)</button>
+  <button id="t1" onclick="setTheme(1)">玄漆(暗)</button>
+  <button id="t2" onclick="setTheme(2)">NERV 方案(未烧录)</button>
+  <button id="idOn" onclick="setId(true)">有身份资料</button>
+  <button id="idOff" onclick="setId(false)">无身份资料</button>
+</div>
+
+<div class="frame"><div class="frame-inner">
+<div class="stage"><div class="screen" id="scr"></div></div>
+</div></div>
+
+<div class="sub" id="note"></div>
+
+<script>
+'use strict';
+/* 调色板:前两行逐字抄自 main/app_ui.c;第三行是 NERV 提案(7 角色映射) */
+const PALETTES = [
+  { name: '宣纸', paper:'#F4EFE4', ink:'#2B2723', mut:'#8B8274', verm:'#A8402E', surf:'#EDE4D3', edge:'#D8CFBE', onacc:'#F4EFE4' },
+  { name: '玄漆', paper:'#161310', ink:'#E8E1D3', mut:'#8A8073', verm:'#C25B45', surf:'#2A231B', edge:'#3A332B', onacc:'#161310' },
+  { name: 'NERV', paper:'#0A0A0F', ink:'#E8E8F2', mut:'#6F7288', verm:'#9BE800', surf:'#14141C', edge:'#3A2E66', onacc:'#0A0A0F', nerv:true },
+];
+let theme = 1, hasId = false;
+const $ = id => document.getElementById(id);
+
+function el(cls, x, y, w, h, text, size, color, extra) {
+  const d = document.createElement('div');
+  d.className = 'el ' + cls;
+  d.style.left = x + 'px'; d.style.top = y + 'px';
+  if (w !== null) d.style.width = w + 'px';
+  if (h !== null) d.style.height = h + 'px';
+  if (text !== null) {
+    d.textContent = text;
+    d.style.fontSize = (size || 16) + 'px';
+    d.style.color = color;
+    d.style.lineHeight = (size || 16) + 'px';
+  }
+  if (extra) for (const [k, v] of Object.entries(extra)) d.style[k] = v;
+  $('scr').appendChild(d);
+  return d;
+}
+
+function render() {
+  const P = PALETTES[theme];
+  const scr = $('scr');
+  scr.innerHTML = '';
+  scr.style.background = P.paper;
+  const nerv = !!P.nerv;
+  if (nerv) { /* 顶部警戒条纹 */
+    el('', 0, 0, 240, 7, null, 0, null, {});
+    const s = scr.lastChild; s.className = 'el nerv-stripes';
+  }
+  const off = nerv ? 7 : 0; /* 条纹把下面内容整体下推 */
+
+  /* 电量角标(右上) */
+  const bg = el('batt', 240-10-22, 4+off, 22, 11, null, 0, null, {});
+  const f = document.createElement('div');
+  f.className = 'fill'; f.style.width = '13px'; /* 72% */
+  f.style.background = nerv ? '#9BE800' : P.mut;
+  bg.appendChild(f);
+  el('', 240-10-22-34, 2+off, 32, 14, '72%', 13, P.mut, {textAlign:'right'});
+  if (nerv) el('hex', 8, 4+off, 26, 26, null, 0, null, {}); /* 左上六边形装饰 */
+
+  if (hasId) {
+    /* 紧凑版式:身份带 */
+    const ph = el('', 12, 12+off, 72, 72, null, 0, null, {
+      background: 'linear-gradient(135deg,#D96A45,#8A3FA0 55%,#2E86AB)',
+      borderRadius: '10px', border: '1px solid ' + (nerv ? '#7C4DFF' : P.edge),
+    });
+    el('', 96, 14+off, 132, 20, '王小明', 20, P.ink);
+    el('', 96, 44+off, 132, 16, '桂林', 16, P.mut);
+    el('clock', 0, 82+off, 240, 64, '14:30', 60, nerv ? '#9BE800' : P.ink);
+    const d = el('', 12, 152+off, 200, 20, null, 20, null, {});
+    d.innerHTML = '12月10日 · <span style="color:' + (nerv ? '#9BE800' : P.verm) + '">周三</span>';
+    card(188+off, 64, ['多云 5°', '高7° 低1° · PM2.5 34 · 12:03', null], P, nerv);
+    el('', 0, 258+off, 240, 16, '', 16, P.mut, {textAlign:'center'});
+    el('hint', 240-52, 108+off, 50, 16, '长按 同步', 13, P.mut, {textAlign:'right'});
+    el('hint', 240-52, 292+off, 50, 16, 'OK 起卦', 13, P.mut, {textAlign:'right'});
+  } else {
+    /* 宽松版式(现状) */
+    el('clock', 0, 44+off, 240, 64, '14:30', 60, nerv ? '#9BE800' : P.ink);
+    const d = el('', 0, 112+off, 240, 20, null, 20, null, {textAlign:'center'});
+    d.innerHTML = '12月10日 · <span style="color:' + (nerv ? '#9BE800' : P.verm) + '">周三</span>';
+    el('rule', 0, 150+off, 44, 2, null, 0, null, {});
+    card(178+off, 88, ['多云 5°', '高7° 低1°', 'PM2.5 34 · 12:03'], P, nerv);
+    el('', 0, 272+off, 240, 16, '', 16, P.mut, {textAlign:'center'});
+    el('hint', 240-44, 34+off, 42, 16, '按 息屏', 13, P.mut, {textAlign:'right'});
+    el('hint', 240-52, 150+off, 50, 16, '长按 同步', 13, P.mut, {textAlign:'right'});
+    el('hint', 240-44, 292+off, 42, 16, 'OK 起卦', 13, P.mut, {textAlign:'right'});
+  }
+  if (nerv) { /* 座右铭 */
+    el('mono', 0, 304+off, 240, 10,
+       "GOD'S IN HIS HEAVEN. ALL'S RIGHT WITH THE WORLD.", 8, '#4A4A66',
+       {textAlign:'center', letterSpacing: '0.5px'});
+  }
+  $('note').textContent =
+    '当前:' + P.name + (hasId ? ' · 紧凑版式(身份带)' : ' · 宽松版式') +
+    (nerv ? ' · NERV 为提案,烧录后才会上设备' : ' · 与设备当前画面一致');
+  for (const i of [0,1,2]) $('t'+i).classList.toggle('on', theme === i);
+  $('idOn').classList.toggle('on', hasId);
+  $('idOff').classList.toggle('on', !hasId);
+}
+
+function card(y, h, rows, P, nerv) {
+  const c = el('card', 12, y, 216, h, null, 0, null, {});
+  const tops = h === 88 ? [12, 40, 62] : [8, 36, null];
+  rows.forEach((txt, i) => {
+    if (txt === null) return;
+    const r = document.createElement('div');
+    r.className = 'row';
+    r.style.top = tops[i] + 'px';
+    r.style.fontSize = (i === 0 ? 20 : 16) + 'px';
+    r.style.lineHeight = r.style.fontSize;
+    r.style.color = i === 0 ? P.ink : P.mut;
+    if (nerv && i === 0) {
+      r.innerHTML = txt +
+        ' <span class="pattern mono" style="vertical-align:2px">PATTERN:GREEN</span>';
+      r.style.color = '#9BE800';
+    } else r.textContent = txt;
+    if (nerv) r.style.fontFamily = 'ui-monospace, Menlo, Consolas, monospace';
+    c.appendChild(r);
+  });
+  if (nerv) { /* 卡角紫色描边装饰线 */
+    const bar = document.createElement('div');
+    bar.style.cssText = 'position:absolute;left:0;top:0;width:3px;height:100%;background:#7C4DFF';
+    c.appendChild(bar);
+  }
+}
+
+function setTheme(i) { theme = i; render(); }
+function setId(v) { hasId = v; render(); }
+render();
+setInterval(() => { /* 时钟走真实时间,演示活体感 */
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  document.querySelectorAll('.clock').forEach(c => c.textContent = hh + ':' + mm);
+}, 1000);
+</script>
+</body>
+</html>
