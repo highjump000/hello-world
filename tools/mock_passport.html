@@ -57,6 +57,22 @@
     clip-path: var(--hexclip);
   }
   .hex.mini { width: 7px; height: 7px; opacity: 1; }
+  /* —— NERV 动效:一闪一闪 —— */
+  @keyframes ncur { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  .bcur { color: var(--nred); animation: ncur 1s linear infinite; }
+  .phex {
+    display: inline-block; width: 7px; height: 7px; margin-right: 5px;
+    background: var(--nred); clip-path: var(--hexclip); vertical-align: -1px;
+  }
+  @keyframes nhexblink { 0%, 55% { opacity: 1; } 56%, 100% { opacity: .15; } }
+  .blink { animation: nhexblink 1.3s linear infinite; }
+  @keyframes magipulse {
+    0%, 100% { filter: drop-shadow(0 0 3px rgba(224,49,49,.3)); }
+    50% { filter: drop-shadow(0 0 10px rgba(224,49,49,.85)); }
+  }
+  .pulse { animation: magipulse 2.4s ease-in-out infinite; }
+  @keyframes cellflick { 0%, 90%, 100% { filter: none; } 92%, 96% { filter: brightness(4); } }
+  .flick { animation: cellflick 4.2s linear infinite; }
 </style>
 </head>
 <body>
@@ -85,7 +101,7 @@ const PALETTES = [
   { name: '玄漆', paper:'#161310', ink:'#E8E1D3', mut:'#8A8073', verm:'#C25B45', surf:'#2A231B', edge:'#3A332B', onacc:'#161310' },
   { name: 'NERV 指挥室', paper:'#0B0507', ink:'#F0E6E6', mut:'#8A7078', verm:'#E03131', surf:'#180A0D', edge:'#52161C', onacc:'#0B0507', nerv:true },
 ];
-let theme = 1, hasId = false;
+let theme = 1, hasId = false, wavePl = null;
 const $ = id => document.getElementById(id);
 
 function el(cls, x, y, w, h, text, size, color, extra) {
@@ -140,6 +156,10 @@ function renderNerv(P, off) {
       h.style.cssText = `left:${c * 31 + (r % 2 ? 15 : 0) - 8}px;top:${r * 22 - 6}px;` +
         'width:22px;height:24px;clip-path:var(--hexclip);' +
         `background:rgba(224,49,49,${0.05 + ((r * 7 + c * 3) % 5) * 0.02})`;
+      if ((r * 5 + c * 11) % 7 === 0) {        /* 少数格子亮一下,错峰 */
+        h.classList.add('flick');
+        h.style.animationDelay = ((r * 13 + c * 7) % 40) / 10 + 's';
+      }
       $('scr').appendChild(h);
     }
   }
@@ -166,7 +186,8 @@ function renderNerv(P, off) {
       d.style.cssText = `position:absolute;left:8px;top:${5 + i * 19}px;right:8px;` +
         'font-size:12px;line-height:16px;font-family:ui-monospace,Menlo,monospace;' +
         `color:${r[2] || P.ink}`;
-      d.innerHTML = `<span style="color:#C96A6A">${r[0]} </span>${r[1]}`;
+      d.innerHTML = `<span style="color:#C96A6A">${r[0]} </span>${r[1]}` +
+        (i === rows.length - 1 ? ' <span class="bcur">▌</span>' : '');
       b.appendChild(d);
     });
     return b;
@@ -176,8 +197,10 @@ function renderNerv(P, off) {
     [['CASPAR', '多云 5°'],
      ['BALTHASAR', '西北 3级'],
      ['MELCHIOR', 'PM2.5 34']].forEach((d, i) => {
-      hexPanel(8 + i * 76, y, 72, h,
+      const w = hexPanel(8 + i * 76, y, 72, h,
         hx(d[0], 7, '#C96A6A', 'mono') + hx(d[1], 13, P.ink));
+      w.classList.add('pulse');
+      w.style.animationDelay = (i * 0.45) + 's';
     });
   }
   /* 同步波形:细红折线(SVG),底下跟一行状态小字 */
@@ -198,6 +221,7 @@ function renderNerv(P, off) {
     pl.setAttribute('stroke-width', '1');
     svg.appendChild(pl);
     $('scr').appendChild(svg);
+    wavePl = pl;
     el('mono', 10, y + 22, 220, 10, 'SYNC WAVE · A.T. FIELD STABLE', 7, '#7A5560');
   }
 
@@ -210,7 +234,9 @@ function renderNerv(P, off) {
     el('', 96, 26, 132, 20, '王小明', 20, P.ink);
     el('', 96, 56, 132, 16, '桂林', 16, P.mut);
     el('clock', 0, 102, 240, 40, '14:30', 34, P.ink);
-    el('mono', 0, 144, 240, 12, '12月10日 周三 · PATTERN:GREEN', 11, '#C96A6A', {textAlign:'center'});
+    el('mono', 0, 144, 240, 12, null, 0, null,
+       {textAlign:'center', fontSize:'11px', lineHeight:'12px', color:'#C96A6A'})
+      .innerHTML = '12月10日 周三 · <span class="phex blink"></span>PATTERN:GREEN';
     readout(10, 162, 220, 44, [
       ['RANGE', '高7° 低1° · 湿度42%'],
       ['AIR', 'PM2.5 34 · AQI 58'],
@@ -220,7 +246,9 @@ function renderNerv(P, off) {
     el('hint', 240-52, 294, 50, 16, 'OK 起卦', 13, P.mut, {textAlign:'right'});
   } else {
     el('clock', 0, 22, 240, 56, '14:30', 48, P.ink);
-    el('mono', 0, 82, 240, 12, '12月10日 周三 · SYNC 12:03 · PATTERN:GREEN', 11, '#C96A6A', {textAlign:'center'});
+    el('mono', 0, 82, 240, 12, null, 0, null,
+       {textAlign:'center', fontSize:'11px', lineHeight:'12px', color:'#C96A6A'})
+      .innerHTML = '12月10日 周三 · SYNC 12:03 · <span class="phex blink"></span>PATTERN:GREEN';
     readout(10, 100, 220, 62, [
       ['TEMP', '多云 5°(体感 3°)'],
       ['RANGE', '高7° 低1° · 湿度42%'],
@@ -321,6 +349,17 @@ setInterval(() => { /* 时钟走真实时间,演示活体感 */
   const mm = String(d.getMinutes()).padStart(2, '0');
   document.querySelectorAll('.clock').forEach(c => c.textContent = hh + ':' + mm);
 }, 1000);
+let wphase = 0;
+setInterval(() => { /* 波形活体感:相位推进;主题切走后旧元素已断连,自动停 */
+  if (!wavePl || !wavePl.isConnected) return;
+  wphase += 0.18;
+  const pts = [];
+  for (let x = 0; x <= 220; x += 4) {
+    const v = 11 + Math.sin(x / 18 + wphase) * 7 * (0.6 + 0.4 * Math.sin(x / 57));
+    pts.push(`${x},${v.toFixed(1)}`);
+  }
+  wavePl.setAttribute('points', pts.join(' '));
+}, 90);
 </script>
 </body>
 </html>
