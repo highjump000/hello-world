@@ -163,7 +163,7 @@
     </div>
   </div>
   <div class="status" id="wordStat">输入单词回车即成气泡；词典查到的自动填全。</div>
-  <div class="fmt">ℹ️ 说明：查询走网页内置词典（CET-4 / CET-6 / 考研 / 雅思 / 托福核心词）。本演示版仅 ~140 词；正式版与设备内置词库同源（同一个 JSON，几万词），也可再加在线查询兜底。</div>
+  <div class="fmt">ℹ️ 选考试词库（CET-4/6、考研、雅思、托福、GRE）即整库载入，直接推送；「我的生词本」自己攒词，逐个添加或批量粘贴都行。内置词库的临时增删只在本页生效；生词本永久保存在本机。</div>
 </section>
 
 <section>
@@ -831,14 +831,62 @@ const DICT = {
 };
 const lookup = en => DICT[en.toLowerCase().trim()];
 
-/* ── 词库(网页侧多本;气泡显示/编辑的是当前选中的一本;批量粘贴也落到它)── */
+/* ── 词库(网页侧多本;气泡显示/编辑的是当前选中的一本;批量粘贴也落到它)──
+ * 内置考试词库按需 fetch decks/*.json,只驻内存(几 MB 不进 localStorage);
+ * 我的生词本照旧持久化。推哪个词库 = 下拉框当前选中的那本。 */
+const BUILTIN_DECKS = [
+  { slug: 'cet4', name: 'CET-4', count: 4544 },
+  { slug: 'cet6', name: 'CET-6', count: 3991 },
+  { slug: 'kaoyan', name: '考研', count: 5047 },
+  { slug: 'ielts', name: '雅思', count: 5275 },
+  { slug: 'toefl', name: '托福', count: 10367 },
+  { slug: 'gre', name: 'GRE', count: 9984 },
+];
+const builtinOf = name => BUILTIN_DECKS.find(d => d.name === name);
+const isBuiltin = name => builtinOf(name) !== undefined;
 let books = {};                   /* { 词库名: [{en,ipa?,zh?,src}] } */
 try { books = JSON.parse(localStorage.getItem('msw_books') || '{}'); } catch (e) {}
+const builtinCache = {};
 let curDeck = localStorage.getItem('msw_curdeck') || '我的生词本';
 let editIdx = -1;
-const cur = () => { if (!books[curDeck]) books[curDeck] = []; return books[curDeck]; };
+let deckStamp = 0;                /* 词库内容版本:打包结果按它缓存(大库别每键重算) */
+const packCache = { stamp: -1, deck: null };
+function deckPacked() {
+  const ws = cur();
+  if (!ws.length) return null;
+  if (packCache.stamp !== deckStamp) {
+    packCache = { stamp: deckStamp, deck: packDeckBlob(ws) };
+  }
+  return packCache.deck;
+}
+const cur = () => {
+  if (isBuiltin(curDeck)) {
+    if (!builtinCache[curDeck]) builtinCache[curDeck] = [];
+    return builtinCache[curDeck];
+  }
+  if (!books[curDeck]) books[curDeck] = [];
+  return books[curDeck];
+};
 const saveBooks = () => { localStorage.setItem('msw_books', JSON.stringify(books));
                           localStorage.setItem('msw_curdeck', curDeck); };
+async function loadBuiltin(name) {
+  if (builtinCache[name]) return;
+  const d = builtinOf(name);
+  $('wordStat').textContent = `正在加载「${name}」词库（${d.count} 词）…`;
+  try {
+    const r = await fetch(`decks/${d.slug}.json`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    builtinCache[name] = data.words.map(w => ({
+      en: w.en, ipa: w.ipa || '', zh: w.zh || '', ex: w.ex || '', src: 'dict',
+    }));
+    deckStamp++;
+    log('dim', `「${name}」已加载 ${builtinCache[name].length} 词(改动只在本页生效,不进生词本存档)`);
+  } catch (e) {
+    log('err', `「${name}」词库加载失败:${e.message};重新选一次再试`);
+  }
+  refresh();
+}
 const CJK = c => /[一-鿿]/.test(c);
 const IPA_RE = /[ˈˌːɪʊɛɔæɑəɜθðʃʒŋ]/;
 
@@ -849,6 +897,7 @@ function addWord(en, ipa, zh, src) {
   if (i >= 0) return i;                                  /* 已存在,不重复加 */
   if (!ipa && !zh) { const hit = lookup(en); if (hit) { ipa = hit[0]; zh = hit[1]; src = 'dict'; } }
   cur().push({ en, ipa, zh, src });
+  deckStamp++;
   return cur().length - 1;
 }
 function parseWords(text) {
@@ -892,7 +941,7 @@ function renderChips() {
     c.appendChild(meta);
     const x = document.createElement('span');
     x.className = 'x'; x.textContent = '✕';
-    x.onclick = e => { e.stopPropagation(); cur().splice(i, 1); if (editIdx === i) closeEdit(); refresh(); };
+    x.onclick = e => { e.stopPropagation(); cur().splice(i, 1); deckStamp++; if (editIdx === i) closeEdit(); refresh(); };
     c.appendChild(x);
     c.onclick = () => openEdit(i);   /* 任何词点开都能编辑 */
     box.appendChild(c);
@@ -916,6 +965,7 @@ $('editSave').onclick = () => {
   if (!v) { $('editZh').focus(); return; }        /* 空释义不保存 */
   cur()[editIdx].zh = v;
   cur()[editIdx].src = 'hand';
+  deckStamp++;
   const nxt = cur().findIndex(w => !w.zh);   /* 还有红气泡就接着补下一个 */
   if (nxt >= 0) openEdit(nxt); else closeEdit();
   refresh();
@@ -945,7 +995,7 @@ function wordsStat(ws) {
   if (!ws.length) return { html: '输入单词回车即成气泡；词典查到的自动填全。', cls: '' };
   const miss = ws.filter(w => !w.zh).length;
   const ipa = ws.filter(w => w.ipa).length;
-  const bytes = packDeckBlob(ws).blob.length;
+  const bytes = deckPacked().blob.length;
   const secs = Math.round(bytes / THROUGHPUT);
   return {
     html: ws.length + ' 词（自动补全 ' + ws.filter(w => w.src === 'dict').length +
@@ -1025,7 +1075,7 @@ $('artSave').onclick = () => {
 
 /* ── 推送预算条(真实字节) ── */
 function renderBudget() {
-  const deckBytes = cur().length ? packDeckBlob(cur()).blob.length : 0;
+  const deckBytes = cur().length ? deckPacked().blob.length : 0;
   const artBytes = arts.length ? packArtsBlob(arts).blob.length : 0;
   const secs = Math.round((deckBytes + artBytes) / THROUGHPUT);
   const deckPct = Math.min(100, deckBytes / DECK_SLOT * 100);
@@ -1064,10 +1114,12 @@ $('words').addEventListener('keydown', e => {
   if (e.key === 'Enter') { parseWords($('words').value); refresh(); }
 });
 $('deckSel').addEventListener('change', () => {
-  curDeck = $('deckSel').value; saveBooks(); closeEdit(); refresh();
+  curDeck = $('deckSel').value; saveBooks(); closeEdit();
+  if (isBuiltin(curDeck)) loadBuiltin(curDeck); else refresh();
 });
 function fillDeckSel() {
-  const names = Array.from(new Set(['我的生词本'].concat(Object.keys(books))));
+  const names = Array.from(new Set(
+    ['我的生词本'].concat(BUILTIN_DECKS.map(d => d.name), Object.keys(books))));
   $('deckSel').innerHTML = names.map(n => '<option>' + n + '</option>').join('');
   $('deckSel').value = names.includes(curDeck) ? curDeck : names[0];
   if ($('deckSel').value !== curDeck) { curDeck = $('deckSel').value; }
@@ -1084,11 +1136,17 @@ $('fillSample').onclick = () => {
     '# 词典查不到的(词组常见)标红等你补:',
     'look forward to',
   ].join('\n');
-  books[curDeck] = [];
+  if (isBuiltin(curDeck)) builtinCache[curDeck] = []; else books[curDeck] = [];
+  deckStamp++;
   parseWords($('words').value);
   refresh();
 };
-$('clearWords').onclick = () => { $('words').value = ''; books[curDeck] = []; closeEdit(); refresh(); };
+$('clearWords').onclick = () => {
+  $('words').value = '';
+  if (isBuiltin(curDeck)) builtinCache[curDeck] = []; else books[curDeck] = [];
+  deckStamp++;
+  closeEdit(); refresh();
+};
 
 /* ── 主流程 ── */
 async function writeFrame(chr, frame, name) {
@@ -1135,7 +1193,7 @@ function preparePayload() {
   if (arts.length > ARTS_MAX) {
     return { err: `文章库 ${arts.length} 篇超过设备上限 ${ARTS_MAX},删几篇。` };
   }
-  const deck = words.length ? packDeckBlob(words) : null;
+  const deck = words.length ? deckPacked() : null;
   if (deck && deck.blob.length > DECK_SLOT) {
     return { err: `词库打包 ${KB(deck.blob.length)} 超过设备词库槽 1.25MB;删词或去掉例句。` };
   }
@@ -1332,6 +1390,7 @@ loadCfg();
 fillDeckSel();
 renderArts();
 refresh();
+if (isBuiltin(curDeck)) loadBuiltin(curDeck); /* 上次选的是内置库:自动载回 */
 </script>
 </body>
 </html>
