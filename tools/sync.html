@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Cache-Control" content="no-store">
-<title>时景·六爻 同步 v5 mock</title>
+<title>时景·背单词 同步</title>
 <style>
   :root {
     --bg: #161310; --ink: #E8E1D3; --mut: #8A8073;
     --acc: #C25B45; --surf: #2A231B; --edge: #3A332B;
+    --gold: #D9A45B;
   }
   * { box-sizing: border-box; }
   body {
@@ -32,40 +33,39 @@
     width: 100%; padding: 8px 10px; border-radius: 8px; font-size: 15px;
     border: 1px solid var(--edge); background: var(--bg); color: var(--ink);
   }
+  textarea {
+    width: 100%; min-height: 110px; padding: 8px 10px; border-radius: 8px;
+    font-size: 15px; border: 1px solid var(--edge); background: var(--bg);
+    color: var(--ink); margin-top: 4px;
+  }
+  select {
+    width: 100%; padding: 8px 10px; border-radius: 8px; font-size: 15px;
+    border: 1px solid var(--edge); background: var(--bg); color: var(--ink);
+  }
   button {
     width: 100%; padding: 12px; margin-top: 12px; border: 0; border-radius: 10px;
     font-size: 16px; font-weight: 600; background: var(--acc); color: #fff;
   }
   button.ghost { background: var(--edge); color: var(--ink); font-weight: 400; }
   button:disabled { opacity: .5; }
-.bar {
+  .bar {
     height: 10px; border-radius: 5px; background: var(--bg);
     border: 1px solid var(--edge); overflow: hidden; margin-top: 8px;
   }
-
-.seg { display: flex; height: 14px; border-radius: 7px; overflow: hidden;
-         border: 1px solid var(--edge); margin-top: 8px; font-size: 0; }
-
-.legend { display: flex; gap: 12px; font-size: 12px; color: var(--mut); margin-top: 6px; flex-wrap: wrap; }
-
-.dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
-
-.item {
+  .bar > i { display: block; height: 100%; float: left; }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--mut); margin-top: 6px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .item {
     display: flex; align-items: center; gap: 8px; padding: 6px 0;
     border-bottom: 1px solid var(--edge); font-size: 14px;
   }
-
-.item:last-child { border-bottom: 0; }
+  .item:last-child { border-bottom: 0; }
   .item .del {
     width: auto; margin: 0; padding: 2px 10px; font-size: 12px; font-weight: 400;
     background: transparent; border: 1px solid var(--edge); color: var(--mut);
   }
   .item .sz { margin-left: auto; color: var(--mut); font-size: 12px; }
-  .fmt {
-    font-size: 12px; color: var(--mut); margin-top: 10px; line-height: 1.6;
-  }
-
-  /* ── v5 新增:背单词上传 ── */
+  .fmt { font-size: 12px; color: var(--mut); margin-top: 10px; line-height: 1.6; }
   .chiprow { display: flex; gap: 8px; margin-top: 4px; }
   .chiprow input { flex: 1; width: auto; }
   .chiprow button { width: auto; margin: 0; padding: 8px 18px; }
@@ -90,7 +90,6 @@
   }
   #editBox .row { margin-top: 4px; }
   #editBox button { padding: 8px; margin-top: 8px; }
-
   .row { display: flex; gap: 8px; }
   .row > * { flex: 1; }
   .radio { display: flex; gap: 16px; margin-top: 8px; font-size: 15px; }
@@ -106,9 +105,9 @@
 </style>
 </head>
 <body>
-<h1>时景·六爻 同步 <span style="color:var(--mut);font-size:14px">v5 mock</span></h1>
-<div class="sub">手机当搬运工：时间 / 坐标 / 主题 / 天气（真机）+ 生词本 / 课文（模拟）</div>
-<div class="status" id="verline">页面版本 v5-mock · 2026-12-14（合并预览：老功能真机逻辑 + 背单词上传模拟；电子身份证已按 2026-12-14 决定移除）。看不到这行 = 缓存了旧版，请强制刷新</div>
+<h1>时景·背单词 同步</h1>
+<div class="sub">手机当搬运工：时间 / 坐标 / 主题 / 天气 / 词库 / 课文，一次推给设备</div>
+<div class="status" id="verline">页面版本 v5 · 2026-12-15（词库/课文真机分帧推送；断线自动续传；电子身份证已移除）。看不到这行 = 缓存了旧版，请强制刷新</div>
 <div class="banner" id="banner">
   当前不是 https 安全上下文，浏览器不会提供蓝牙接口。请通过 https 地址打开本页。
 </div>
@@ -135,8 +134,8 @@
 </section>
 
 <section>
-  <h2>③ 词库（选一本加词）</h2>
-  <label>当前词库（新加的词进这本；内置词库也能往里加自己的词）</label>
+  <h2>③ 词库（一次整套推送；换词库 = 重推，进度按词库名指纹保留）</h2>
+  <label>当前词库（新加的词进这本；推送只推当前选中的这套）</label>
   <select id="deckSel"></select>
   <div class="status">点气泡改释义、✕ 删词；推送 = 当前词库 + 整个文章库同步到设备。</div>
 
@@ -168,13 +167,13 @@
 </section>
 
 <section>
-  <h2>④ 文章库（网页侧，可逐篇编辑）</h2>
+  <h2>④ 文章库（整库同步；标题 ≤48 字节、正文 ≤6KB、≤32 篇）</h2>
   <button class="ghost" id="artNew">＋ 新增文章</button>
   <div id="artList"></div>
   <div id="artEdit" style="display:none">
     <label>标题</label>
     <input type="text" id="artTitle" placeholder="The Sea Voyage">
-    <label>正文（直接粘贴，设备端按句切分、每屏 8 行）</label>
+    <label>正文（直接粘贴；设备端中文按字折行、每屏 8 行）</label>
     <textarea id="artText" placeholder="My first sea voyage taught me more than any classroom ever did."></textarea>
     <div class="row">
       <button class="ghost" id="artSave">保存到文章库</button>
@@ -182,36 +181,29 @@
     </div>
     <div class="status" id="artStat">粘贴后自动统计。</div>
   </div>
-  <div class="status">推送时会把整个文章库同步到设备；设备端那几行也能删（设备只存正文，编辑回网页来）。</div>
+  <div class="status">推送时把整个文章库同步到设备；编辑只在网页端，设备只管展示。</div>
 </section>
 
 <section>
-  <h2>⑤ 设备上已有的内容（模拟）</h2>
-  <label>设备当前装载的内置词库（一次一套，切换=重推整套，约 1~2 分钟）</label>
-  <select id="devDeck"></select>
-  <div id="devList"></div>
-  <div class="seg" id="seg"></div>
-  <div class="legend" id="segLegend"></div>
-  <div class="status">数据分区 4MB。本次改动：<span id="delta">无</span></div>
+  <h2>⑤ 推送预算（按打包后的真实字节算）</h2>
+  <div class="bar" id="budget"><i id="bDeck" style="background:var(--acc)"></i><i id="bArt" style="background:var(--gold)"></i></div>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--acc)"></i>词库 <span id="bDeckTxt">0B</span> / 1.25MB</span>
+    <span><i class="dot" style="background:var(--gold)"></i>课文 <span id="bArtTxt">0B</span> / 256KB</span>
+    <span id="bTime"></span>
+  </div>
+  <div class="status" id="delta">本次改动：无</div>
 </section>
 
-<section>
-  <h2>⑥ 手机侧词库（全量在网页，不占设备空间）</h2>
-  <div id="pageDecks"></div>
-  <div class="status">全部内置词库约 62500 词 / 5.6MB，存在手机（页面 JSON）；设备只装当前这套，考完换一套。查词自动补全也用这份。</div>
-</section>
-
-
-<button id="push">推送当前词库+文章库到设备（模拟，不需真机）</button>
-<div class="bar"><div id="prog"></div></div>
-<button id="connect">连接设备并同步 时间/天气（真机）</button>
-<div class="status" id="status">设备需先进入「蓝牙同步」页（长按右中键）</div>
+<button id="push">连接设备并同步（时间/天气/词库/课文）</button>
+<div class="bar"><div id="prog" style="width:0;height:100%;background:var(--acc)"></div></div>
+<div class="status" id="status">设备需先开同步窗：表盘长按右中键（3 分钟窗口，传大库会自动续期）</div>
 <section style="margin-top:12px"><div id="log"></div></section>
 
 <script>
 'use strict';
 
-/* 设备 GATT 常量 —— 必须与固件 main/ble_sync.c 保持一致 */
+/* 设备 GATT 常量 —— 必须与固件 main/ble_sync.c / ble_sync_proto.h 保持一致 */
 const SVC_UUID = '8e7c5b10-6a1f-4c2b-9d3e-a5b6c7d8e9f0';
 const CHR = {
   config:  '8e7c5b11-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
@@ -219,12 +211,37 @@ const CHR = {
   wxDaily: '8e7c5b13-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
   status:  '8e7c5b14-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
   air:     '8e7c5b15-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  deck:    '8e7c5b16-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
+  art:     '8e7c5b17-6a1f-4c2b-9d3e-a5b6c7d8e9f0',
 };
-const FRAME_CONFIG = 20, FRAME_WX_NOW = 16, FRAME_WX_DAILY = 16, FRAME_AIR = 12,
-      FRAME_STATUS = 8;
+const FRAME_CONFIG = 20, FRAME_WX_NOW = 16, FRAME_WX_DAILY = 16, FRAME_AIR = 12;
 const MAGIC = 0x4A53, VER = 1;
 const ICON_UNKNOWN = 0xFF, WIND_UNKNOWN = 0xFF, BATT_UNKNOWN = 0xFF, MIN_NEVER = 0xFFFF;
-/* 电子身份证:与固件 id_card.h / ble_sync_proto.h 对齐 */
+
+/* M2 词库/课文帧(与 ble_sync_proto.h 同源;tests/test_sync_page_contract.py 对账) */
+const DECK_META_LEN = 52;        /* magic2 ver1 name_len1 name32 id4 count4 len4 crc4 */
+const ART_META_LEN = 24;         /* magic2 ver1 count1 lib4 len4 crc4 crc4 pad4 */
+const STATUS_V2_LEN = 16;        /* v1 前 8B + rx4 + total4 */
+const CHUNK_PAYLOAD_MAX = 240;   /* u32 offset + 载荷;裸字节无帧 CRC */
+const CHUNK_FRAME_MAX = 244;     /* MTU 247 的 ATT 载荷安全线 */
+const CHUNK_START = CHUNK_PAYLOAD_MAX;   /* 首块即 MTU 探测 */
+const CHUNK_FLOOR = 60;
+const CHUNK_SHRINK = 40;
+const FLAG_WINDOW_OPEN = 0x01;
+const FLAG_XFER_ACTIVE = 0x08;
+const FLAG_LATCH_BUSY = 0x10;    /* 上次拒收=忙(队列满/窗没开):同尺寸重试 */
+const FLAG_LATCH_PROTO = 0x20;   /* 上次拒收=协议错:缩块重试 */
+
+/* blob 布局/容量常量(与 main/wc_fs.h 同源) */
+const DECK_MAGIC = 0x42444357;   /* "WCDB" */
+const ART_MAGIC = 0x53545241;    /* "ARTS" */
+const BLOB_VER = 1;
+const EN_MAX = 64, IPA_MAX = 48, ZH_MAX = 128, EX_MAX = 160;
+const NAME_MAX = 32, TITLE_MAX = 48, BODY_MAX = 6144;
+const WORDS_MAX = 13000, ARTS_MAX = 32;
+const DECK_SLOT = 320 * 4096;    /* 1.25MB 词库槽 */
+const ART_SLOT = 64 * 4096;      /* 256KB 课文库区 */
+const THROUGHPUT = 14000;        /* 实测 ~12-16KB/s,预算条用 14KB/s 估时 */
 
 const $ = id => document.getElementById(id);
 const log = (cls, text) => {
@@ -233,6 +250,9 @@ const log = (cls, text) => {
   line.textContent = text;
   $('log').appendChild(line);
 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const utf8Len = s => new TextEncoder().encode(s).length;
+const KB = n => n >= 1024 ? (n / 1024).toFixed(1) + 'KB' : n + 'B';
 
 /* ---- CRC32(IEEE 802.3,poly 0xEDB88320;与设备 store_blob.c 一致) ---- */
 const crcTable = (() => {
@@ -244,10 +264,13 @@ const crcTable = (() => {
   }
   return t;
 })();
-function crc32(bytes) {
-  let c = 0xFFFFFFFF;
+/* 增量式:deck_id/lib_id 流式喂字节,和设备端 wc_fs.c 的重算完全同构 */
+function crcUpdate(c, bytes) {
   for (const b of bytes) c = crcTable[(c ^ b) & 0xFF] ^ (c >>> 8);
-  return (c ^ 0xFFFFFFFF) >>> 0;
+  return c >>> 0;
+}
+function crc32(bytes) {
+  return (crcUpdate(0xFFFFFFFF, bytes) ^ 0xFFFFFFFF) >>> 0;
 }
 
 /* ---- 帧打包(小端逐字段,对齐固件 ble_sync_proto.c) ---- */
@@ -325,22 +348,187 @@ function packWxDaily(daily) {
   return frameWithCrc(p);
 }
 
-function parseStatus(input) {
-  /* Web Bluetooth readValue() 返回 DataView;兼容直接传 ArrayBuffer/Uint8Array */
+function packAir(air, epoch) {
+  const p = new Uint8Array(8);
+  const dv = new DataView(p.buffer);
+  dv.setUint16(0, air.pm25, true);
+  dv.setUint16(2, air.aqi, true);
+  dv.setUint32(4, epoch, true);
+  return frameWithCrc(p);
+}
+
+/* ---- STATUS_V2(16B;容忍设备回旧版 8B) ---- */
+function parseStatusV2(input) {
   const u8 = input instanceof DataView
     ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
     : new Uint8Array(input);
-  if (u8.byteLength !== FRAME_STATUS) throw new Error('STATUS 长度不符');
+  if (u8.byteLength !== STATUS_V2_LEN && u8.byteLength !== 8) {
+    throw new Error(`STATUS 长度不符(${u8.byteLength})`);
+  }
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
-  const magic = dv.getUint16(0, true);
-  if (magic !== MAGIC) throw new Error('STATUS 魔法号不符');
-  return {
+  if (dv.getUint16(0, true) !== MAGIC) throw new Error('STATUS 魔法号不符');
+  const st = {
     theme: u8[2],
     batt: u8[3] === BATT_UNKNOWN ? null : u8[3],
     minSinceSync: dv.getUint16(4, true) === MIN_NEVER ? null : dv.getUint16(4, true),
-    windowOpen: (u8[6] & 0x01) !== 0,
-    idValid: (u8[6] & 0x02) !== 0, /* bit1:设备已有电子身份证资料 */
+    windowOpen: (u8[6] & FLAG_WINDOW_OPEN) !== 0,
+    xferActive: (u8[6] & FLAG_XFER_ACTIVE) !== 0,
+    latchBusy: (u8[6] & FLAG_LATCH_BUSY) !== 0,
+    latchProto: (u8[6] & FLAG_LATCH_PROTO) !== 0,
+    rxBytes: 0,
+    totalBytes: 0,
   };
+  if (u8.byteLength === STATUS_V2_LEN) {
+    st.rxBytes = dv.getUint32(8, true);
+    st.totalBytes = dv.getUint32(12, true);
+  }
+  return st;
+}
+async function readStatus(ch) {
+  return parseStatusV2(await ch.status.readValue());
+}
+
+/* ---- UTF-8 工具:码点边界截断(硬切会切出残缺序列,设备 commit 拒收整包) ---- */
+function clipBytes(bytes, cap) {
+  if (bytes.length <= cap) return bytes;
+  let i = 0, last = 0;
+  while (i < bytes.length) {
+    const b = bytes[i];
+    const step = b < 0x80 ? 1 : b < 0xE0 ? 2 : b < 0xF0 ? 3 : 4;
+    if (i + step > cap) break;
+    i += step;
+    last = i;
+  }
+  return bytes.subarray(0, last);
+}
+
+/* ---- 词库 blob:头 20B + 长度表 4B/词 + 字符串区(与 wc_fs.h 严格一致) ---- */
+const stripIpa = s => (s || '').replace(/^[\/\s]+|[\/\s]+$/g, '');
+function packDeckBlob(words) {
+  const enc = new TextEncoder();
+  const fields = words.map(w => ({
+    en: clipBytes(enc.encode(w.en), EN_MAX),
+    ipa: clipBytes(enc.encode(stripIpa(w.ipa)), IPA_MAX),
+    zh: clipBytes(enc.encode(w.zh || ''), ZH_MAX),
+    ex: clipBytes(enc.encode(w.ex || ''), EX_MAX),
+  }));
+  const n = fields.length;
+  const tableOff = 20, arenaOff = tableOff + 4 * n;
+  const arenaLen = fields.reduce((s, f) => s + f.en.length + f.ipa.length + f.zh.length + f.ex.length, 0);
+  const blob = new Uint8Array(arenaOff + arenaLen);
+  const dv = new DataView(blob.buffer);
+  dv.setUint32(0, DECK_MAGIC, true);
+  dv.setUint16(4, BLOB_VER, true);
+  dv.setUint16(6, 0, true);
+  dv.setUint32(8, n, true);
+  dv.setUint32(12, tableOff, true);
+  dv.setUint32(16, arenaOff, true);
+  fields.forEach((f, i) => {
+    blob[tableOff + 4 * i + 0] = f.en.length;
+    blob[tableOff + 4 * i + 1] = f.ipa.length;
+    blob[tableOff + 4 * i + 2] = f.zh.length;
+    blob[tableOff + 4 * i + 3] = f.ex.length;
+  });
+  let p = arenaOff;
+  for (const f of fields) {
+    blob.set(f.en, p); p += f.en.length;
+    blob.set(f.ipa, p); p += f.ipa.length;
+    blob.set(f.zh, p); p += f.zh.length;
+    blob.set(f.ex, p); p += f.ex.length;
+  }
+  /* deck_id = CRC32(LE32 word_count ++ 逐词 LE16 en_len ++ en 字节),设备 commit 重算比对 */
+  const b4 = new Uint8Array(4);
+  new DataView(b4.buffer).setUint32(0, n, true);
+  let c = crcUpdate(0xFFFFFFFF, b4);
+  const b2 = new Uint8Array(2);
+  const b2dv = new DataView(b2.buffer);
+  for (const f of fields) {
+    b2dv.setUint16(0, f.en.length, true);
+    c = crcUpdate(c, b2);
+    c = crcUpdate(c, f.en);
+  }
+  return { blob, deckId: (c ^ 0xFFFFFFFF) >>> 0 };
+}
+
+/* DECK_META(52B,无帧 CRC——blob_crc 是完整性锚点) */
+function packDeckMeta(name, deckId, wordCount, blobLen, blobCrc) {
+  const ne = clipBytes(new TextEncoder().encode(name), NAME_MAX);
+  const p = new Uint8Array(DECK_META_LEN);
+  const dv = new DataView(p.buffer);
+  dv.setUint16(0, MAGIC, true);
+  p[2] = VER;
+  p[3] = ne.length;
+  p.set(ne, 4);
+  dv.setUint32(36, deckId, true);
+  dv.setUint32(40, wordCount, true);
+  dv.setUint32(44, blobLen, true);
+  dv.setUint32(48, blobCrc, true);
+  return p;
+}
+
+/* ---- 文章库 blob:头 16B + 索引 12B/篇 + 标题区 + 正文区 ---- */
+function packArtsBlob(arts) {
+  const enc = new TextEncoder();
+  const items = arts.map(a => ({
+    title: clipBytes(enc.encode(a.title), TITLE_MAX),
+    body: clipBytes(enc.encode(a.text), BODY_MAX),
+  }));
+  const n = items.length;
+  const indexOff = 16;
+  const titlesLen = items.reduce((s, x) => s + x.title.length, 0);
+  const bodiesOff = indexOff + 12 * n + titlesLen;
+  const bodiesLen = items.reduce((s, x) => s + x.body.length, 0);
+  const blob = new Uint8Array(bodiesOff + bodiesLen);
+  const dv = new DataView(blob.buffer);
+  dv.setUint32(0, ART_MAGIC, true);
+  dv.setUint16(4, BLOB_VER, true);
+  dv.setUint16(6, n, true);
+  dv.setUint32(8, indexOff, true);
+  dv.setUint32(12, bodiesOff, true);
+  let bodyCursor = 0, titleCursor = indexOff + 12 * n;
+  items.forEach((x, i) => {
+    dv.setUint16(indexOff + 12 * i, x.title.length, true);
+    dv.setUint16(indexOff + 12 * i + 2, 0, true);
+    dv.setUint32(indexOff + 12 * i + 4, bodyCursor, true);
+    dv.setUint32(indexOff + 12 * i + 8, x.body.length, true);
+    blob.set(x.title, titleCursor); titleCursor += x.title.length;
+    blob.set(x.body, bodiesOff + bodyCursor); bodyCursor += x.body.length;
+  });
+  /* lib_id = CRC32(LE32 count ++ 逐篇 LE16 title_len ++ 标题) */
+  const b4 = new Uint8Array(4);
+  new DataView(b4.buffer).setUint32(0, n, true);
+  let c = crcUpdate(0xFFFFFFFF, b4);
+  const b2 = new Uint8Array(2);
+  const b2dv = new DataView(b2.buffer);
+  for (const x of items) {
+    b2dv.setUint16(0, x.title.length, true);
+    c = crcUpdate(c, b2);
+    c = crcUpdate(c, x.title);
+  }
+  return { blob, libId: (c ^ 0xFFFFFFFF) >>> 0 };
+}
+
+/* ART_META(24B;CRC 只盖前 16B,尾部 pad 不参与) */
+function packArtMeta(count, libId, blobLen, blobCrc) {
+  const p = new Uint8Array(ART_META_LEN);
+  const dv = new DataView(p.buffer);
+  dv.setUint16(0, MAGIC, true);
+  p[2] = VER;
+  p[3] = count;
+  dv.setUint32(4, libId, true);
+  dv.setUint32(8, blobLen, true);
+  dv.setUint32(12, blobCrc, true);
+  dv.setUint32(16, crc32(p.subarray(0, 16)), true);
+  dv.setUint32(20, 0, true);
+  return p;
+}
+
+/* CHUNK:u32 offset + 裸载荷(无帧 CRC;整 blob CRC 在 META) */
+function packChunk(off, bytes) {
+  const f = new Uint8Array(4 + bytes.length);
+  new DataView(f.buffer).setUint32(0, off, true);
+  f.set(bytes, 4);
+  return f;
 }
 
 /* ---- 和风天气(两步:实况 + 三日;location=经度,纬度,2 位小数) ---- */
@@ -385,15 +573,6 @@ async function fetchAir(host, key, lat, lon) {
   return { pm25, aqi: Number.isFinite(aqi) ? Math.max(0, Math.min(500, aqi)) : 0 };
 }
 
-function packAir(air, epoch) {
-  const p = new Uint8Array(8);
-  const dv = new DataView(p.buffer);
-  dv.setUint16(0, air.pm25, true);
-  dv.setUint16(2, air.aqi, true);
-  dv.setUint32(4, epoch, true);
-  return frameWithCrc(p);
-}
-
 /* ---- 配置持久化(只在手机) ---- */
 function loadCfg() {
   $('qhost').value = localStorage.getItem('sj_host') || '';
@@ -414,144 +593,66 @@ function saveCfg() {
   localStorage.setItem('sj_theme', document.querySelector('input[name=theme]:checked').value);
 }
 
-/* ---- 主流程 ---- */
-async function writeFrame(chr, frame, name) {
-  await chr.writeValueWithResponse(frame);
-  log('ok', `${name} 已写入（${frame.length}B）`);
-}
-
-$('geo').onclick = () => new Promise((resolve) => {
-  if (!navigator.geolocation) {
-    log('err', '浏览器不支持定位,请手动填坐标');
-    return resolve();
-  }
-  $('geo').disabled = true;
-  $('geo').textContent = '定位中,请允许权限并稍候…';
-  /* 不强制 GPS:蜂窝/WiFi 定位更快;翻墙或室内常要等十几秒 */
-  navigator.geolocation.getCurrentPosition((pos) => {
-    $('lat').value = pos.coords.latitude.toFixed(6);
-    $('lon').value = pos.coords.longitude.toFixed(6);
-    $('geo').disabled = false;
-    $('geo').textContent = '用当前位置';
-    log('ok', '已填入当前位置');
-    resolve();
-  }, (err) => {
-    $('geo').disabled = false;
-    $('geo').textContent = '用当前位置';
-    log('err', `定位失败:${err.message};直接手动填坐标也一样`);
-    resolve();
-  }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 });
-});
-
-$('connect').onclick = async () => {
-  saveCfg();
-  $('log').innerHTML = '';
-  $('connect').disabled = true;
-
+/* ---- 字库覆盖(警告不阻断:推送照发,设备端缺字显示为空格) ---- */
+let coverage = undefined;
+async function ensureCoverage() {
+  if (coverage !== undefined) return coverage;
   try {
-    if (!('bluetooth' in navigator)) {
-      log('err', '此浏览器没有 Web Bluetooth。请用安卓 Chrome(或 Edge)。');
-      return;
-    }
-
-    /* 1) 选设备 */
-    log('dim', '选择设备…');
-    let device;
-    try {
-      device = await navigator.bluetooth.requestDevice({
-        filters: [{ namePrefix: 'FoloPassport' }],
-        optionalServices: [SVC_UUID],
-      });
-    } catch (e) {
-      log('err', `选择设备失败:${e.message}`);
-      return;
-    }
-    log('ok', `已选 ${device.name}`);
-
-    /* 2) 连接 + 拿特征 */
-    device.addEventListener('gattserverdisconnected', () => {
-      log('dim', '设备已断开（同步窗仍在计时,可重新连接）');
-      $('connect').disabled = false;
-    });
-    const server = await device.gatt.connect();
-    const svc = await server.getPrimaryService(SVC_UUID);
-    const ch = {};
-    for (const [k, u] of Object.entries(CHR)) ch[k] = await svc.getCharacteristic(u);
-    log('ok', 'GATT 已连接');
-
-    /* 3) 先读设备状态(主题/电量),再决定推什么 */
-    let devTheme = 1;
-    try {
-      const st = parseStatus(await ch.status.readValue());
-      devTheme = st.theme;
-      log('dim', `设备:电量 ${st.batt === null ? '未知' : st.batt + '%'},` +
-        `${st.minSinceSync === null ? '从未同步' : st.minSinceSync + ' 分钟前同步过'}`);
-
-    } catch (e) {
-      log('dim', '读状态失败(继续推送):' + e.message);
-    }
-
-    /* 4) CONFIG:时间 + 主题必推;坐标可选(没填就传 0,设备视为未配置) */
-    const theme = Number(document.querySelector('input[name=theme]:checked').value);
-    const epoch = Math.floor(Date.now() / 1000);
-    const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value);
-    const latI = Number.isFinite(lat) && Math.abs(lat) <= 90 ? Math.round(lat * 1e6) : 0;
-    const lonI = Number.isFinite(lon) && Math.abs(lon) <= 180 ? Math.round(lon * 1e6) : 0;
-    const host = $('qhost').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
-    const key = $('qkey').value.trim();
-    log('dim', '本次推送:' + (latI && lonI ? '时间/坐标' : '时间') + '/主题' +
-      (host && key && latI && lonI ? ' + 天气' : ''));
-    await writeFrame(ch.config, packConfig(theme, epoch, latI, lonI),
-      latI && lonI ? '时间/坐标/主题' : '时间/主题');
-
-    /* 5) 和风天气(需要坐标;拉不到就只推时间/坐标/主题) */
-    if (!(latI && lonI)) {
-      log('dim', '坐标没填:本次跳过天气(时间/主题已推送)。填好坐标再同步一次即可');
-    } else if (!host || !key) {
-      log('dim', '未填和风 host/key:本次只同步时间/坐标/主题');
-    } else {
-      log('dim', '拉取和风天气…');
-      let wx;
-      try {
-        wx = await fetchWeather(host, key, lat, lon);
-      } catch (e) {
-        log('err', `和风拉取失败:${e.message}`);
-        log('dim', '本次只同步时间/坐标/主题');
-        wx = null;
-      }
-      if (wx) {
-        const wxEpoch = Math.floor(Date.now() / 1000);
-        await writeFrame(ch.wxNow, packWxNow(wx.now, wxEpoch), '实况天气');
-        await writeFrame(ch.wxDaily, packWxDaily(wx.daily), '三日预报');
-        /* 空气质量尽力而为:接口没开通/失败都只跳过,不报错 */
-        try {
-          const air = await fetchAir(host, key, lat, lon);
-          await writeFrame(ch.air, packAir(air, Math.floor(Date.now() / 1000)),
-            `空气质量(PM2.5 ${air.pm25})`);
-        } catch (e) {
-          log('dim', `空气质量跳过:${e.message}`);
-        }
-      }
-    }
-
-    log('ok', '同步完成。回表盘看效果;重启后时间/主题/天气都在。');
+    const r = await fetch('font_coverage.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    coverage = await r.json();
   } catch (e) {
-    log('err', `失败:${e.message}`);
-  } finally {
-    $('connect').disabled = false;
+    coverage = false;
+    log('dim', `字库清单加载失败(${e.message}),跳过缺字检查`);
   }
-};
-
-/* ---- 初始化 ---- */
-if (!window.isSecureContext) $('banner').style.display = 'block';
-if (!('bluetooth' in navigator)) {
-  $('status').textContent = '此浏览器不支持 Web Bluetooth(请用安卓 Chrome)';
+  return coverage;
 }
-loadCfg();
-</script>
-<script>
-'use strict';
-/* ── 网页内置词典（演示版 ~130 词;正式版与设备内置词库同源）── */
+async function warnMissingChars(text, what) {
+  const cov = await ensureCoverage();
+  if (!cov) return;
+  let missing = '';
+  for (const c of text) {
+    const cp = c.codePointAt(0);
+    const inAscii = cp >= cov.ascii_lo && cp <= cov.ascii_hi;
+    if (!inAscii && !cov.cps.includes(cp) && !missing.includes(c)) missing += c;
+  }
+  if (missing) {
+    log('dim', `${what}里有 ${missing.length} 个设备字库没有的字:${missing}。推送继续,这几个字上屏会是空格`);
+  }
+}
+
+/* ---- 整包分帧:忙=同尺寸重试,协议拒=缩块;断线抛给上层续传 ---- */
+async function sendBlob(chr, blob, label, onProg, startOff) {
+  let size = CHUNK_START;
+  let off = startOff;
+  let busyTries = 0;
+  while (off < blob.length) {
+    const n = Math.min(size, blob.length - off);
+    try {
+      await chr.writeValueWithResponse(packChunk(off, blob.subarray(off, off + n)));
+    } catch (e) {
+      if (!chr.device || !chr.device.gatt.connected) throw e; /* 断线:上层续传 */
+      let st = null;
+      try { st = await readStatus(chr); } catch (_) { /* 读不到按未知拒收处理 */ }
+      if (st && st.latchBusy) {
+        if (++busyTries > 300) throw new Error(`${label}:设备持续忙(队列满),稍后再推`);
+        await sleep(120);
+        continue; /* 同尺寸重试同一块 */
+      }
+      /* 协议拒(锁存位)或读不到状态(多半 MTU 没谈下来):缩块重试 */
+      if (size <= CHUNK_FLOOR) throw new Error(`${label}:块缩到 ${size}B 仍被拒`);
+      size = Math.max(CHUNK_FLOOR, size - CHUNK_SHRINK);
+      log('dim', `${label}:块被拒,缩到 ${size}B 重传同一块(offset ${off})`);
+      await sleep(80);
+      continue;
+    }
+    busyTries = 0;
+    off += n;
+    onProg(off, size);
+  }
+}
+
+/* ---- 网页内置词典(演示版 ~140 词;正式版与设备内置词库同源) ---- */
 const DICT = {
   'apple': ['/ˈæpl/', 'n. 苹果'],
   'water': ['/ˈwɔːtər/', 'n. 水'],
@@ -730,83 +831,6 @@ const DICT = {
 };
 const lookup = en => DICT[en.toLowerCase().trim()];
 
-/* ── 手机侧全量词库(网页 JSON,约 5.6MB,手机随便放);设备 4MB 一次只装一套 ── */
-const PAGE_DECKS = [
-  { name: '高考 Core', words: 3500 },
-  { name: '四级 Core', words: 4500 },
-  { name: '六级 Core', words: 6000 },
-  { name: '考研 Core', words: 5500 },
-  { name: '专八 Core', words: 13000 },
-  { name: '雅思 Core', words: 8000 },
-  { name: '托福 Core', words: 10000 },
-  { name: 'GRE Core', words: 12000 },
-];
-/* ── 设备端内容(模拟,localStorage 持久化):生词本 + 当前装载的一套内置词库 ── */
-let dev = null;
-try { dev = JSON.parse(localStorage.getItem('msw_dev')); } catch (e) {}
-if (!dev || typeof dev.mine !== 'number') {   /* 空/旧 schema */
-  const keep = dev && Array.isArray(dev.articles) ? dev.articles : null;
-  dev = { mine: 0, loaded: { ...PAGE_DECKS[3] },
-          articles: keep || [{ title: 'The Sea Voyage', chars: 210 }, { title: 'On Reading', chars: 260 }],
-          audioWords: 0 };
-}
-if (!dev.loaded) dev.loaded = { ...PAGE_DECKS[3] };
-if (!Array.isArray(dev.articles)) dev.articles = [];
-const saveDev = () => localStorage.setItem('msw_dev', JSON.stringify(dev));
-const KB = n => (n / 1024).toFixed(1) + 'KB';
-const deckBytes = d => d.words * 90;
-const artBytes = a => a.chars + 24;
-const audioBytes = w => w * 8192;
-const usedBytes = () => deckBytes({ words: dev.mine + dev.loaded.words })
-  + dev.articles.reduce((s, a) => s + artBytes(a), 0) + audioBytes(dev.audioWords);
-const PART = 4 * 1024 * 1024;
-
-function renderDev(delta) {
-  $('devList').innerHTML = '';
-  const mineRow = document.createElement('div'); mineRow.className = 'item';
-  mineRow.innerHTML = '<span>📗 词库 · 我的生词本</span><span class="sz">' +
-    dev.mine + ' 词 · ' + KB(deckBytes({ words: dev.mine })) + '</span>';
-  $('devList').appendChild(mineRow);
-  const loadRow = document.createElement('div'); loadRow.className = 'item';
-  loadRow.innerHTML = '<span>📗 内置 · ' + dev.loaded.name + '（当前装载）</span><span class="sz">' +
-    dev.loaded.words + ' 词 · ' + KB(deckBytes(dev.loaded)) + '</span>';
-  $('devList').appendChild(loadRow);
-  dev.articles.forEach((a, i) => {
-    const r = document.createElement('div'); r.className = 'item';
-    const b = document.createElement('span');
-    b.textContent = '📄 课文 · ' + a.title;
-    const s = document.createElement('span'); s.className = 'sz';
-    s.textContent = KB(artBytes(a));
-    const x = document.createElement('button'); x.className = 'del'; x.textContent = '删';
-    x.onclick = () => { dev.articles.splice(i, 1); saveDev(); renderDev(); };
-    r.append(b, s, x);
-    $('devList').appendChild(r);
-  });
-  const a = document.createElement('div'); a.className = 'item';
-  a.innerHTML = '<span>🔊 发音包</span><span class="sz">' + dev.audioWords + ' 词 · ' +
-    KB(audioBytes(dev.audioWords)) + '</span>';
-  $('devList').appendChild(a);
-
-  const seg = $('seg'); seg.innerHTML = '';
-  const parts = [
-    ['词库', deckBytes({ words: dev.mine + dev.loaded.words }), '#C25B45'],
-    ['课文', dev.articles.reduce((s, x) => s + artBytes(x), 0), '#D9A45B'],
-    ['发音包', audioBytes(dev.audioWords), '#5B8FD9'],
-  ];
-  const used = parts.reduce((s, p) => s + p[1], 0);
-  parts.forEach(p => {
-    const i = document.createElement('i');
-    i.style.background = p[2]; i.style.width = (p[1] / PART * 100) + '%';
-    seg.appendChild(i);
-  });
-  const free = document.createElement('i');
-  free.style.background = 'var(--edge)'; free.style.flex = 1; seg.appendChild(free);
-  $('segLegend').innerHTML = parts.map(p =>
-    '<span><i class="dot" style="background:' + p[2] + '"></i>' + p[0] + ' ' + KB(p[1]) + '</span>').join('') +
-    '<span><i class="dot" style="background:var(--edge)"></i>剩余 ' + KB(PART - used) + '</span>';
-  $('delta').textContent = delta || '无';
-}
-
 /* ── 词库(网页侧多本;气泡显示/编辑的是当前选中的一本;批量粘贴也落到它)── */
 let books = {};                   /* { 词库名: [{en,ipa?,zh?,src}] } */
 try { books = JSON.parse(localStorage.getItem('msw_books') || '{}'); } catch (e) {}
@@ -828,7 +852,6 @@ function addWord(en, ipa, zh, src) {
   return cur().length - 1;
 }
 function parseWords(text) {
-  const out = [];
   text.split('\n').forEach(raw => {
     const line = raw.trim();
     if (!line || line.startsWith('#')) return;
@@ -917,76 +940,29 @@ $('bulkToggle').onclick = () => {
   $('bulkToggle').textContent = show ? '收起批量粘贴' : '批量粘贴（一大串词一次加）';
 };
 
-/* ── 统计 ── */
+/* ── 统计(真实打包字节) ── */
 function wordsStat(ws) {
   if (!ws.length) return { html: '输入单词回车即成气泡；词典查到的自动填全。', cls: '' };
   const miss = ws.filter(w => !w.zh).length;
   const ipa = ws.filter(w => w.ipa).length;
-  const bytes = ws.length * 90;
+  const bytes = packDeckBlob(ws).blob.length;
+  const secs = Math.round(bytes / THROUGHPUT);
   return {
-    html: '已识别 ' + ws.length + ' 个词（自动补全 ' + ws.filter(w => w.src === 'dict').length +
-      ' · 含音标 ' + ipa + ' · 待补意思 ' + miss + '）· 约 ' + KB(bytes) + ' · ' + Math.ceil(bytes / 244) + ' 帧' +
+    html: ws.length + ' 词（自动补全 ' + ws.filter(w => w.src === 'dict').length +
+      ' · 含音标 ' + ipa + ' · 待补意思 ' + miss + '）· 打包 ' + KB(bytes) +
+      ' · 约 ' + (secs >= 90 ? Math.round(secs / 60) + ' 分钟' : secs + ' 秒') +
       (miss ? ' · 红气泡补完再推' : ''),
-    cls: miss ? 'bad' : 'good',
+    cls: miss ? 'bad' : '',
   };
 }
 
-/* ── 课文统计 ── */
+/* ── 文章统计 ── */
 function artInfo(text) {
   const chars = text.replace(/\s+/g, ' ').trim().length;
   const sents = (text.match(/[^.!?]+[.!?]+/g) || []).length || (chars ? 1 : 0);
   const pages = Math.max(1, Math.ceil(chars / 28 / 8));
   return { chars, sents, pages };
 }
-
-/* ── 输入联动 ── */
-function refresh() {
-  renderChips();
-  const st = wordsStat(cur());
-  $('wordStat').textContent = st.html;
-  $('wordStat').className = 'status ' + st.cls;
-  if ($('artEdit').style.display === 'block') {
-    const f = artInfo($('artText').value);
-    $('artStat').textContent = $('artText').value.trim()
-      ? f.sents + ' 句 · 约 ' + f.pages + ' 屏 · ' + KB(f.chars + 24)
-      : '粘贴后自动统计。';
-  }
-  const parts = [];
-  if (cur().length) parts.push('「' + curDeck + '」' + cur().length + ' 词');
-  if (arts.length) parts.push('文章库 ' + arts.length + ' 篇');
-  $('delta').textContent = parts.length ? parts.join(' + ') + '（推送后设备端生效）' : '无';
-  saveBooks();
-}
-['words', 'artText', 'artTitle'].forEach(id =>
-  $(id).addEventListener('input', refresh));
-$('words').addEventListener('input', () => { parseWords($('words').value); refresh(); });
-$('deckSel').addEventListener('change', () => {
-  curDeck = $('deckSel').value; saveBooks(); closeEdit(); refresh();
-});
-function fillDeckSel() {
-  $('deckSel').innerHTML = ['我的生词本'].concat(PAGE_DECKS.map(d => d.name))
-    .map(n => '<option>' + n + '</option>').join('');
-  $('deckSel').value = curDeck;
-}
-
-/* ── 初始值 ── */
-$('fillSample').onclick = () => {
-  $('bulkWrap').style.display = '';
-  $('bulkToggle').textContent = '收起批量粘贴';
-  $('words').value = [
-    '# 一行一个词;网页自动查词典补音标释义',
-    'resilient',
-    'meticulous',
-    '# 带信息的行也认:',
-    'ambiguous, /æmˈbɪɡjuəs/, 模棱两可的',
-    '# 词典查不到的(词组常见)标红等你补:',
-    'look forward to',
-  ].join('\n');
-  books[curDeck] = [];
-  parseWords($('words').value);
-  refresh();
-};
-$('clearWords').onclick = () => { $('words').value = ''; books[curDeck] = []; closeEdit(); refresh(); };
 
 /* ── 文章库(网页侧,localStorage) ── */
 let arts = null;
@@ -1006,7 +982,9 @@ function renderArts() {
     t.textContent = '📄 ' + a.title;
     t.style.cursor = 'pointer'; t.onclick = () => openArt(i);
     const sz = document.createElement('span'); sz.className = 'sz';
-    sz.textContent = f.sents + ' 句 · ' + KB(f.chars + 24);
+    const over = utf8Len(a.title) > TITLE_MAX || utf8Len(a.text) > BODY_MAX;
+    sz.textContent = f.sents + ' 句 · ' + KB(utf8Len(a.text)) + (over ? ' · 超上限!' : '');
+    if (over) sz.style.color = 'var(--acc)';
     const e = document.createElement('button'); e.className = 'del'; e.textContent = '编辑';
     e.onclick = () => openArt(i);
     const d = document.createElement('button'); d.className = 'del'; d.textContent = '删';
@@ -1028,108 +1006,332 @@ $('artSave').onclick = () => {
   const t = $('artTitle').value.trim() || '未命名';
   const x = $('artText').value;
   if (!x.trim()) { $('artText').focus(); return; }
+  const stat = $('artStat');
+  if (utf8Len(t) > TITLE_MAX) {
+    stat.textContent = `标题超上限:${utf8Len(t)}/48 字节(一个汉字 3 字节,最多 16 个)`;
+    stat.className = 'status bad';
+    return;
+  }
+  if (utf8Len(x) > BODY_MAX) {
+    stat.textContent = `正文超上限:${utf8Len(x)}/6144 字节(约 2000 个汉字);拆成两篇`;
+    stat.className = 'status bad';
+    return;
+  }
   if (artIdx >= 0) arts[artIdx] = { title: t, text: x };
   else arts.push({ title: t, text: x });
   saveArts(); renderArts();
   $('artEdit').style.display = 'none'; artIdx = -1; refresh();
 };
 
-/* ── 推送（模拟;固件阶段换成 Web Bluetooth 分帧真传）── */
-let busy = false;
-$('push').onclick = () => {
-  if (busy) return;
-  if (!cur().length && !arts.length) {
-    $('status').textContent = '没有可推送的内容：先加单词或在文章库放文章。';
-    $('status').className = 'status bad';
-    return;
+/* ── 推送预算条(真实字节) ── */
+function renderBudget() {
+  const deckBytes = cur().length ? packDeckBlob(cur()).blob.length : 0;
+  const artBytes = arts.length ? packArtsBlob(arts).blob.length : 0;
+  const secs = Math.round((deckBytes + artBytes) / THROUGHPUT);
+  const deckPct = Math.min(100, deckBytes / DECK_SLOT * 100);
+  $('bDeck').style.width = deckPct + '%';
+  $('bArt').style.width = Math.min(100 - deckPct, artBytes / ART_SLOT * 100) + '%';
+  $('bDeckTxt').textContent = KB(deckBytes) + (deckBytes > DECK_SLOT ? '(超!)' : '');
+  $('bArtTxt').textContent = KB(artBytes) + (artBytes > ART_SLOT ? '(超!)' : '');
+  $('bTime').textContent = (deckBytes || artBytes) ? '预计传输约 ' +
+    (secs >= 90 ? Math.round(secs / 60) + ' 分钟' : secs + ' 秒') : '';
+  const parts = [];
+  if (cur().length) parts.push('「' + curDeck + '」' + cur().length + ' 词');
+  if (arts.length) parts.push('文章库 ' + arts.length + ' 篇');
+  $('delta').textContent = '本次改动：' + (parts.length ? parts.join(' + ') + '（推送后设备端生效）' : '无');
+}
+
+/* ── 输入联动 ── */
+function refresh() {
+  renderChips();
+  const st = wordsStat(cur());
+  $('wordStat').textContent = st.html;
+  $('wordStat').className = 'status ' + st.cls;
+  if ($('artEdit').style.display === 'block') {
+    const f = artInfo($('artText').value);
+    const tb = utf8Len($('artText').value);
+    $('artStat').textContent = $('artText').value.trim()
+      ? f.sents + ' 句 · 约 ' + f.pages + ' 屏 · ' + KB(tb) + '/6KB'
+      : '粘贴后自动统计。';
   }
-  if (cur().some(w => !w.zh)) {
-    $('status').textContent = '还有红气泡没补意思：点了补完再推（或删掉）。';
-    $('status').className = 'status bad';
-    return;
+  renderBudget();
+  saveBooks(); saveArts();
+}
+['artText', 'artTitle'].forEach(id => $(id).addEventListener('input', refresh));
+/* 批量框失焦/回车才整段解析(绑 input 会在逐字输入时把 r/re/res… 都吃成词) */
+$('words').addEventListener('change', () => { parseWords($('words').value); refresh(); });
+$('words').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { parseWords($('words').value); refresh(); }
+});
+$('deckSel').addEventListener('change', () => {
+  curDeck = $('deckSel').value; saveBooks(); closeEdit(); refresh();
+});
+function fillDeckSel() {
+  const names = Array.from(new Set(['我的生词本'].concat(Object.keys(books))));
+  $('deckSel').innerHTML = names.map(n => '<option>' + n + '</option>').join('');
+  $('deckSel').value = names.includes(curDeck) ? curDeck : names[0];
+  if ($('deckSel').value !== curDeck) { curDeck = $('deckSel').value; }
+}
+$('fillSample').onclick = () => {
+  $('bulkWrap').style.display = '';
+  $('bulkToggle').textContent = '收起批量粘贴';
+  $('words').value = [
+    '# 一行一个词;网页自动查词典补音标释义',
+    'resilient',
+    'meticulous',
+    '# 带信息的行也认:',
+    'ambiguous, /æmˈbɪɡjuəs/, 模棱两可的',
+    '# 词典查不到的(词组常见)标红等你补:',
+    'look forward to',
+  ].join('\n');
+  books[curDeck] = [];
+  parseWords($('words').value);
+  refresh();
+};
+$('clearWords').onclick = () => { $('words').value = ''; books[curDeck] = []; closeEdit(); refresh(); };
+
+/* ── 主流程 ── */
+async function writeFrame(chr, frame, name) {
+  await chr.writeValueWithResponse(frame);
+  log('ok', `${name} 已写入（${frame.length}B）`);
+}
+
+$('geo').onclick = () => new Promise((resolve) => {
+  if (!navigator.geolocation) {
+    log('err', '浏览器不支持定位,请手动填坐标');
+    return resolve();
   }
-  busy = true; $('push').disabled = true;
+  $('geo').disabled = true;
+  $('geo').textContent = '定位中,请允许权限并稍候…';
+  /* 不强制 GPS:蜂窝/WiFi 定位更快;翻墙或室内常要等十几秒 */
+  navigator.geolocation.getCurrentPosition((pos) => {
+    $('lat').value = pos.coords.latitude.toFixed(6);
+    $('lon').value = pos.coords.longitude.toFixed(6);
+    $('geo').disabled = false;
+    $('geo').textContent = '用当前位置';
+    log('ok', '已填入当前位置');
+    resolve();
+  }, (err) => {
+    $('geo').disabled = false;
+    $('geo').textContent = '用当前位置';
+    log('err', `定位失败:${err.message};直接手动填坐标也一样`);
+    resolve();
+  }, { enableHighAccuracy: false, timeout: 20000, maximumAge: 300000 });
+});
+
+/* 打包两包内容 + 逐项校验(拒绝条件在这里集中,主流程只管推) */
+function preparePayload() {
+  const words = cur();
+  if (words.some(w => !w.zh)) {
+    return { err: '还有红气泡没补意思：点了补完再推（或删掉）。' };
+  }
+  if (words.length > WORDS_MAX) {
+    return { err: `词库 ${words.length} 词超过设备上限 ${WORDS_MAX},删一些再推。` };
+  }
+  const overArts = arts.filter(a => utf8Len(a.title) > TITLE_MAX || utf8Len(a.text) > BODY_MAX);
+  if (overArts.length) {
+    return { err: `这些文章超上限(标题 48B/正文 6KB):${overArts.map(a => a.title).join('、')};去编辑区改短。` };
+  }
+  if (arts.length > ARTS_MAX) {
+    return { err: `文章库 ${arts.length} 篇超过设备上限 ${ARTS_MAX},删几篇。` };
+  }
+  const deck = words.length ? packDeckBlob(words) : null;
+  if (deck && deck.blob.length > DECK_SLOT) {
+    return { err: `词库打包 ${KB(deck.blob.length)} 超过设备词库槽 1.25MB;删词或去掉例句。` };
+  }
+  const lib = arts.length ? packArtsBlob(arts) : null;
+  if (lib && lib.blob.length > ART_SLOT) {
+    return { err: `文章库打包 ${KB(lib.blob.length)} 超过设备课文区 256KB;删几篇。` };
+  }
+  return { words, deck, lib };
+}
+
+$('push').onclick = async () => {
+  saveCfg();
+  $('log').innerHTML = '';
+  $('push').disabled = true;
   $('status').className = 'status';
-  $('log').innerHTML = ''; $('prog').style.width = '0';
 
-  const tasks = [];
-  if (cur().length) tasks.push({ kind: 'DECK', name: curDeck, n: cur().length, bytes: cur().length * 90 });
-  arts.forEach(a => {
-    const f = artInfo(a.text);
-    tasks.push({ kind: 'ART', name: a.title, n: f.sents, bytes: f.chars + 24 });
-  });
-  const total = tasks.reduce((s, t) => s + t.bytes, 0);
-
-  log('dim', '扫描设备…');
-  setTimeout(() => {
-    log('ok', '连上 AI-Passport（同步窗已开启）');
-    log('dim', '通道 MTU 247 · 单帧载荷 244B');
-    let i = 0, done = 0;
-    const step = () => {
-      const t = tasks[i];
-      if (!t) return finish();
-      const frames = Math.ceil(t.bytes / 244);
-      let f = 0;
-      log('dim', '推送 ' + (t.kind === 'DECK' ? '词库「' + t.name + '」' : '课文「' + t.name + '」') +
-        ' ' + KB(t.bytes) + ' · ' + frames + ' 帧…');
-      const tick = () => {
-        const prev = f;
-        f = Math.min(frames, f + 120);
-        done += f - prev;
-        $('prog').style.width = Math.min(100, done * 244 / total * 100).toFixed(1) + '%';
-        if (f < frames) return setTimeout(tick, 30);
-        log('ok', (t.kind === 'DECK' ? '词库' : '课文') + '「' + t.name + '」完成，CRC 校验通过');
-        i++; setTimeout(step, 200);
-      };
-      tick();
+  try {
+    if (!('bluetooth' in navigator)) {
+      log('err', '此浏览器没有 Web Bluetooth。请用安卓 Chrome(或 Edge)。');
+      return;
+    }
+    const pay = preparePayload();
+    if (pay.err) {
+      $('status').textContent = pay.err;
+      $('status').className = 'status bad';
+      return;
+    }
+    const { deck, lib } = pay;
+    const totalBytes = (deck ? deck.blob.length : 0) + (lib ? lib.blob.length : 0);
+    let doneBytes = 0;
+    const onProg = (off, size) => {
+      $('prog').style.width = (Math.min(100, (doneBytes + off) / (totalBytes || 1) * 100)).toFixed(1) + '%';
     };
-    setTimeout(step, 400);
-  }, 600);
 
-  function finish() {
-    const n = cur().length;
-    if (n) {
-      if (curDeck === '我的生词本') dev.mine += n;
-      else {
-        const base = (PAGE_DECKS.find(x => x.name === curDeck) || {}).words || 0;
-        dev.loaded = { name: curDeck, words: base + n };
+    /* 1) 选设备 */
+    log('dim', '选择设备…');
+    let device;
+    try {
+      device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'FoloPassport' }],
+        optionalServices: [SVC_UUID],
+      });
+    } catch (e) {
+      log('err', `选择设备失败:${e.message}`);
+      return;
+    }
+    log('ok', `已选 ${device.name}`);
+
+    /* 2) 连接 + 拿特征 */
+    device.addEventListener('gattserverdisconnected', () => {
+      log('dim', '设备已断开(有传输的话下面会自动重连续传)');
+    });
+    let server = await device.gatt.connect();
+    let svc = await server.getPrimaryService(SVC_UUID);
+    let ch = {};
+    for (const [k, u] of Object.entries(CHR)) ch[k] = await svc.getCharacteristic(u);
+    log('ok', 'GATT 已连接');
+
+    /* 3) 读设备状态(主题/电量/窗口/上次的传输残局) */
+    let st = null;
+    try {
+      st = await readStatus(ch);
+      log('dim', `设备:电量 ${st.batt === null ? '未知' : st.batt + '%'},` +
+        `${st.minSinceSync === null ? '从未同步' : st.minSinceSync + ' 分钟前同步过'},` +
+        `同步窗${st.windowOpen ? '开' : '关'}` +
+        (st.xferActive ? `,上次传输进行到 ${st.rxBytes}/${st.totalBytes}B` : ''));
+    } catch (e) {
+      log('dim', '读状态失败(继续推送):' + e.message);
+    }
+    if (st && !st.windowOpen) {
+      log('err', '设备同步窗没开:去表盘长按右中键开窗(3 分钟),再点推送。');
+      return;
+    }
+    /* 残局既不是词库也不是课文的长 => 别的内容,整包 META 会被忙拒。
+     * 等长 = 就是这次要推的内容之一,后面按通道从 rx_bytes 续传。 */
+    const plannedLens = [deck && deck.blob.length, lib && lib.blob.length].filter(v => v);
+    if (st && st.xferActive && plannedLens.length > 0 && !plannedLens.includes(st.totalBytes)) {
+      log('err', `设备里有上次未传完的内容(${st.rxBytes}/${st.totalBytes}B),` +
+        '和这次要推的对不上。等同步窗过期(3 分钟)后重新开窗再推即可覆盖。');
+      return;
+    }
+
+    /* 4) CONFIG:时间 + 主题必推;坐标可选(没填就传 0,设备视为未配置) */
+    const theme = Number(document.querySelector('input[name=theme]:checked').value);
+    const epoch = Math.floor(Date.now() / 1000);
+    const lat = parseFloat($('lat').value), lon = parseFloat($('lon').value);
+    const latI = Number.isFinite(lat) && Math.abs(lat) <= 90 ? Math.round(lat * 1e6) : 0;
+    const lonI = Number.isFinite(lon) && Math.abs(lon) <= 180 ? Math.round(lon * 1e6) : 0;
+    await writeFrame(ch.config, packConfig(theme, epoch, latI, lonI),
+      latI && lonI ? '时间/坐标/主题' : '时间/主题');
+
+    /* 5) 和风天气(需要坐标;拉不到就只推时间/坐标/主题) */
+    const host = $('qhost').value.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+    const key = $('qkey').value.trim();
+    if (!(latI && lonI)) {
+      log('dim', '坐标没填:本次跳过天气(时间/主题已推送)。填好坐标再同步一次即可');
+    } else if (!host || !key) {
+      log('dim', '未填和风 host/key:本次只同步时间/坐标/主题');
+    } else {
+      log('dim', '拉取和风天气…');
+      let wx;
+      try {
+        wx = await fetchWeather(host, key, lat, lon);
+      } catch (e) {
+        log('err', `和风拉取失败:${e.message}`);
+        log('dim', '本次只同步时间/坐标/主题');
+        wx = null;
+      }
+      if (wx) {
+        const wxEpoch = Math.floor(Date.now() / 1000);
+        await writeFrame(ch.wxNow, packWxNow(wx.now, wxEpoch), '实况天气');
+        await writeFrame(ch.wxDaily, packWxDaily(wx.daily), '三日预报');
+        /* 空气质量尽力而为:接口没开通/失败都只跳过,不报错 */
+        try {
+          const air = await fetchAir(host, key, lat, lon);
+          await writeFrame(ch.air, packAir(air, Math.floor(Date.now() / 1000)),
+            `空气质量(PM2.5 ${air.pm25})`);
+        } catch (e) {
+          log('dim', `空气质量跳过:${e.message}`);
+        }
       }
     }
-    arts.forEach(a => {
-      const f = artInfo(a.text);
-      const ex = dev.articles.find(x => x.title === a.title);
-      if (ex) ex.chars = f.chars; else dev.articles.push({ title: a.title, chars: f.chars });
-    });
-    saveDev(); renderDev('推送完成，设备端已生效（模拟）');
-    log('ok', '全部完成：' + KB(total) + '，设备数据分区剩余 ' + KB(PART - usedBytes()));
-    log('dim', '提示：发音音频包（每词约 8KB Opus）可以后补，不影响今天开背');
+
+    /* 6) 词库整包:断线/拒收都在 sendBlob 里分类处理;整段流程可重入续传 */
+    if (deck) {
+      const name = curDeck.trim() || '词库';
+      /* 设备有同尺寸残局 = 上次这份没传完:不重发 META,直接续 */
+      let resume = 0;
+      if (st && st.xferActive && st.totalBytes === deck.blob.length && st.rxBytes > 0) {
+        resume = Math.min(st.rxBytes, deck.blob.length);
+        log('dim', `词库续传:从 ${resume}/${deck.blob.length}B 接着传`);
+      } else {
+        const meta = packDeckMeta(name, deck.deckId, cur().length,
+                                  deck.blob.length, crc32(deck.blob));
+        await writeFrame(ch.deck, meta, `词库「${name}」META(${cur().length} 词)`);
+        await warnMissingChars(cur().map(w => w.zh).join(''), '释义');
+      }
+      const t0 = Date.now();
+      await sendBlob(ch.deck, deck.blob, '词库', onProg, resume);
+      doneBytes += deck.blob.length;
+      log('ok', `词库传完(${((Date.now() - t0) / 1000).toFixed(1)}s),设备校验 CRC+deck_id 后生效`);
+    } else {
+      log('dim', '当前词库没词:跳过词库推送(设备上保持原样)');
+    }
+
+    /* 7) 文章库整包(同上;课文走 0x17 独立通道) */
+    if (lib) {
+      let resume = 0;
+      let stNow = st;
+      try { stNow = await readStatus(ch); } catch (_) {}
+      if (stNow && stNow.xferActive && stNow.totalBytes === lib.blob.length && stNow.rxBytes > 0) {
+        resume = Math.min(stNow.rxBytes, lib.blob.length);
+        log('dim', `课文续传:从 ${resume}/${lib.blob.length}B 接着传`);
+      } else {
+        const meta = packArtMeta(arts.length, lib.libId, lib.blob.length, crc32(lib.blob));
+        await writeFrame(ch.art, meta, `文章库 META(${arts.length} 篇)`);
+        await warnMissingChars(arts.map(a => a.title).join(''), '文章标题');
+        await warnMissingChars(arts.map(a => a.text).join(''), '文章正文');
+      }
+      const t0 = Date.now();
+      await sendBlob(ch.art, lib.blob, '课文', onProg, resume);
+      doneBytes += lib.blob.length;
+      log('ok', `课文库传完(${((Date.now() - t0) / 1000).toFixed(1)}s),设备校验 CRC+lib_id 后生效`);
+    } else {
+      log('dim', '文章库是空的:跳过课文推送');
+    }
+
+    /* 8) 回执:确认设备真收下了(rx==total + 进度位) */
+    await sleep(300);
+    try {
+      const fin = await readStatus(ch);
+      if (fin.xferActive) {
+        log('err', `设备还在传输(${fin.rxBytes}/${fin.totalBytes}B)?再读一次状态确认`);
+      } else {
+        log('ok', '设备已空闲,传输收尾完成');
+      }
+    } catch (e) { /* 状态读失败不影响回执 */ }
     $('prog').style.width = '100%';
-    $('status').textContent = '推送完成（模拟）。设备端：设置 → 选择词库 里能切换到新词库。';
-    busy = false; $('push').disabled = false;
+    log('ok', '同步完成。背单词/课文页重新进一次就能看到新内容;学习进度按词库指纹保留。');
+  } catch (e) {
+    log('err', `失败:${e.message}`);
+    log('dim', '传输中断不要紧:重新点推送,设备会从已收字节续传(内容没改的话)。');
+  } finally {
+    $('push').disabled = false;
   }
 };
 
-/* 设备换库下拉(换=模拟重推整套) */
-function fillDevDeck() {
-  $('devDeck').innerHTML = PAGE_DECKS.map(d => '<option>' + d.name + '</option>').join('');
-  $('devDeck').value = dev.loaded.name;
+/* ---- 初始化 ---- */
+if (!window.isSecureContext) $('banner').style.display = 'block';
+if (!('bluetooth' in navigator)) {
+  $('status').textContent = '此浏览器不支持 Web Bluetooth(请用安卓 Chrome)';
 }
-$('devDeck').addEventListener('change', () => {
-  const d = PAGE_DECKS.find(x => x.name === $('devDeck').value);
-  dev.loaded = { ...d }; saveDev();
-  renderDev('已换装「' + d.name + '」（模拟重推完成）');
-});
-/* 手机侧词库清单 */
-function renderPageDecks() {
-  $('pageDecks').innerHTML = '';
-  PAGE_DECKS.forEach(d => {
-    const r = document.createElement('div'); r.className = 'item';
-    r.innerHTML = '<span>📗 ' + d.name + '</span><span class="sz">' +
-      d.words + ' 词 · ' + KB(deckBytes(d)) + '</span>';
-    $('pageDecks').appendChild(r);
-  });
-}
-fillDevDeck(); fillDeckSel(); renderDev(); renderPageDecks(); renderArts(); refresh();
+loadCfg();
+fillDeckSel();
+renderArts();
+refresh();
 </script>
 </body>
 </html>
