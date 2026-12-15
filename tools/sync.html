@@ -107,7 +107,7 @@
 <body>
 <h1>时景·背单词 同步</h1>
 <div class="sub">手机当搬运工：时间 / 坐标 / 主题 / 天气 / 词库 / 课文，一次推给设备</div>
-<div class="status" id="verline">页面版本 v5 · 2026-12-15（词库/课文真机分帧推送；断线自动续传；电子身份证已移除）。看不到这行 = 缓存了旧版，请强制刷新</div>
+<div class="status" id="verline">页面版本 v6 · 2026-12-15（内置考试词库八套：高考/CET-4/CET-6/考研/专八/雅思/托福/GRE；课文支持 Markdown 排版；断线自动续传）。看不到这行 = 缓存了旧版，请强制刷新</div>
 <div class="banner" id="banner">
   当前不是 https 安全上下文，浏览器不会提供蓝牙接口。请通过 https 地址打开本页。
 </div>
@@ -173,8 +173,8 @@
   <div id="artEdit" style="display:none">
     <label>标题</label>
     <input type="text" id="artTitle" placeholder="The Sea Voyage">
-    <label>正文（直接粘贴；设备端中文按字折行、每屏 8 行）</label>
-    <textarea id="artText" placeholder="My first sea voyage taught me more than any classroom ever did."></textarea>
+    <label>正文（支持 Markdown 简化排版：# 标题 / - 列表 / 1. 编号 / &gt; 引用 / --- 分隔线；加粗斜体链接剥成纯文字，图片丢弃）</label>
+    <textarea id="artText" placeholder="# My Sea Voyage&#10;&#10;The voyage taught me more than any classroom.&#10;&#10;## What I learned&#10;&#10;- Waves are stronger than plans&#10;1. Keep watch&#10;&#10;> A calm sea never made a skilled sailor&#10;&#10;---&#10;&#10;**Bold** and *italic* become plain text on the device."></textarea>
     <div class="row">
       <button class="ghost" id="artSave">保存到文章库</button>
       <button class="ghost" id="artCancel">取消</button>
@@ -835,9 +835,11 @@ const lookup = en => DICT[en.toLowerCase().trim()];
  * 内置考试词库按需 fetch decks/*.json,只驻内存(几 MB 不进 localStorage);
  * 我的生词本照旧持久化。推哪个词库 = 下拉框当前选中的那本。 */
 const BUILTIN_DECKS = [
+  { slug: 'gaokao', name: '高考', count: 6555 },
   { slug: 'cet4', name: 'CET-4', count: 4544 },
   { slug: 'cet6', name: 'CET-6', count: 3991 },
   { slug: 'kaoyan', name: '考研', count: 5047 },
+  { slug: 'zhuanba', name: '专八', count: 12410, slim: true },
   { slug: 'ielts', name: '雅思', count: 5275 },
   { slug: 'toefl', name: '托福', count: 10367 },
   { slug: 'gre', name: 'GRE', count: 9984 },
@@ -881,7 +883,8 @@ async function loadBuiltin(name) {
       en: w.en, ipa: w.ipa || '', zh: w.zh || '', ex: w.ex || '', src: 'dict',
     }));
     deckStamp++;
-    log('dim', `「${name}」已加载 ${builtinCache[name].length} 词(改动只在本页生效,不进生词本存档)`);
+    const slim = d.slim ? '；去例句版(压进设备 1.25MB 槽)' : '';
+    log('dim', `「${name}」已加载 ${builtinCache[name].length} 词${slim}(改动只在本页生效,不进生词本存档)`);
   } catch (e) {
     log('err', `「${name}」词库加载失败:${e.message};重新选一次再试`);
   }
